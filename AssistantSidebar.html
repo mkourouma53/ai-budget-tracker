@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --primary: #1F5C46; --primary-text: #FFFFFF; --accent: #B7E1CD; --accent-text: #1F5C46;
+          --header: #E8F0EC; --band: #F6F8F7; --border: #B7B7B7; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 0; display: flex; flex-direction: column; }
+  .band { background: var(--primary); color: var(--primary-text); padding: 12px; text-align: center; font-size: 15px; font-weight: bold; }
+  .band small { display: block; font-weight: normal; font-size: 11px; opacity: .9; margin-top: 2px; }
+  .top { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; border-bottom: 1px solid #e3e3e3; }
+  .top span { font-size: 12px; color: #666; }
+  .link { color: var(--primary); cursor: pointer; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; font-size: 12px; }
+  #log { flex: 1; overflow-y: auto; padding: 12px; }
+  .msg { margin-bottom: 10px; line-height: 1.45; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.user { background: var(--primary); color: var(--primary-text); padding: 8px 10px; border-radius: 10px 10px 2px 10px; margin-left: 28px; }
+  .msg.bot { background: var(--band); padding: 8px 10px; border-radius: 10px 10px 10px 2px; margin-right: 12px; }
+  .msg.err { background: #F4CCCC; color: #7a0000; padding: 8px 10px; border-radius: 8px; }
+  .msg.wait { color: #888; font-style: italic; }
+  .card { border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 6px; padding: 8px 10px; margin: 0 12px 10px 0; background: #fff; }
+  .card .kind { font-size: 10px; font-weight: bold; color: #666; text-transform: uppercase; letter-spacing: .05em; }
+  .card .what { margin: 4px 0 8px; line-height: 1.4; }
+  .card .row { display: flex; gap: 6px; }
+  .card button { flex: 1; border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 6px; font: inherit; cursor: pointer; }
+  .card button.apply { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: bold; }
+  .card button:disabled { opacity: .5; cursor: default; }
+  .card .result { font-size: 12px; color: var(--accent-text); background: var(--accent); border-radius: 4px; padding: 4px 6px; }
+  .card .result.err { background: #F4CCCC; color: #7a0000; }
+  .chips { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .chip { text-align: left; border: 1px solid var(--border); background: #fff; border-radius: 14px; padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .chip:hover { background: var(--band); }
+  .intro { color: #555; margin-bottom: 10px; line-height: 1.45; }
+  form { display: flex; gap: 6px; padding: 10px 12px; border-top: 1px solid #e3e3e3; }
+  textarea { flex: 1; resize: none; height: 54px; padding: 7px; font: inherit; border: 1px solid var(--border); border-radius: 6px; }
+  form button { border: 0; background: var(--primary); color: var(--primary-text); border-radius: 6px; padding: 0 14px; font: inherit; font-weight: bold; cursor: pointer; }
+  form button:disabled { opacity: .5; cursor: default; }
+  .foot { font-size: 10px; color: #999; padding: 0 12px 8px; }
+</style>
+</head>
+<body>
+  <div class="band">Ask AI<small>Answers come from your own transactions</small></div>
+  <div class="top"><span id="where"></span><button class="link" id="newChat">New chat</button></div>
+  <div id="log"></div>
+  <form id="form">
+    <textarea id="input" placeholder="Ask about your money…"></textarea>
+    <button id="send" type="submit">Ask</button>
+  </form>
+  <div class="foot">Numbers come from your Transactions tab. Each question is billed to your Anthropic account.</div>
+
+<script>
+  const BOOT = JSON.parse(<?!= JSON.stringify(boot) ?>);
+  const $ = function (id) { return document.getElementById(id); };
+  // Theme. Asked for again every few seconds, so a change on Settings shows here while the sidebar stays open.
+  function applyTheme(t) {
+    const c = (t && t.colors) || {};
+    const set = function (name, value) { if (value) document.documentElement.style.setProperty(name, value); };
+    set('--primary', c['Primary']); set('--primary-text', c['Primary Text']);
+    set('--accent', c['Accent']); set('--accent-text', c['Accent Text']);
+    set('--header', c['Table Header']); set('--band', c['Band']);
+    set('--border', c['Border']); set('--bad', c['Negative Text']); set('--new', c['Unreviewed']);
+    if (t && t.font) document.body.style.fontFamily = t.font + ', Arial, sans-serif';
+  }
+  applyTheme(BOOT);
+  setInterval(function () {
+    if (document.hidden) return;
+    google.script.run.withSuccessHandler(applyTheme).withFailureHandler(function () {}).sidebarTheme();
+  }, 6000);
+  $('where').textContent = 'Looking at ' + BOOT.monthLabel;
+
+  const EXAMPLES = [
+    'Am I on track this month? Which categories will go over?',
+    'Why is this month higher than last month?',
+    'What subscriptions am I paying and what do they cost per year?',
+    'How much did I spend on food each month this year?',
+    'How much should I set aside for taxes this quarter?'
+  ];
+  const KINDS = { recategorize: 'Recategorize', create_rule: 'New rule', link_repayment: 'Link repayment', change_budget: 'Change budget', hide: 'Hide' };
+  let busy = false;
+
+  function add(cls, text) {
+    const el = document.createElement('div');
+    el.className = 'msg ' + cls;
+    el.textContent = text;
+    $('log').appendChild(el);
+    $('log').scrollTop = $('log').scrollHeight;
+    return el;
+  }
+
+  function intro() {
+    const box = document.createElement('div');
+    box.id = 'intro';
+    const p = document.createElement('div'); p.className = 'intro';
+    p.textContent = 'Ask anything about your spending, income or taxes. I can also suggest changes; nothing is changed unless you press Apply.';
+    const chips = document.createElement('div'); chips.className = 'chips';
+    EXAMPLES.forEach(function (q) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = q;
+      b.addEventListener('click', function () { ask(q); });
+      chips.appendChild(b);
+    });
+    box.appendChild(p); box.appendChild(chips);
+    $('log').appendChild(box);
+  }
+
+  function card(p) {
+    const el = document.createElement('div'); el.className = 'card';
+    const kind = document.createElement('div'); kind.className = 'kind'; kind.textContent = 'Suggestion · ' + (KINDS[p.type] || p.type);
+    const what = document.createElement('div'); what.className = 'what'; what.textContent = p.summary;
+    const row = document.createElement('div'); row.className = 'row';
+    const apply = document.createElement('button'); apply.className = 'apply'; apply.textContent = 'Apply';
+    const dismiss = document.createElement('button'); dismiss.textContent = 'Dismiss';
+    const finish = function (text, isError) {
+      row.remove();
+      const r = document.createElement('div'); r.className = 'result' + (isError ? ' err' : ''); r.textContent = text;
+      el.appendChild(r);
+    };
+    apply.addEventListener('click', function () {
+      apply.disabled = true; dismiss.disabled = true; apply.textContent = 'Applying…';
+      google.script.run
+        .withSuccessHandler(function (res) { finish('Applied. ' + (res.note || ''), false); })
+        .withFailureHandler(function (e) { finish('Not applied: ' + (e.message || String(e)), true); })
+        .assistantApply(p);
+    });
+    dismiss.addEventListener('click', function () { finish('Dismissed. Nothing was changed.', false); });
+    row.appendChild(apply); row.appendChild(dismiss);
+    el.appendChild(kind); el.appendChild(what); el.appendChild(row);
+    $('log').appendChild(el);
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+
+  function ask(question) {
+    question = String(question || '').trim();
+    if (!question || busy) return;
+    const first = $('intro');
+    if (first) first.remove();
+    busy = true;
+    $('send').disabled = true;
+    $('input').value = '';
+    add('user', question);
+    const wait = add('wait', 'Looking at your transactions…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        wait.remove();
+        add('bot', res.text);
+        (res.proposals || []).forEach(card);
+        busy = false; $('send').disabled = false; $('input').focus();
+      })
+      .withFailureHandler(function (e) {
+        wait.remove();
+        add('err', e.message || String(e));
+        busy = false; $('send').disabled = false;
+      })
+      .assistantAsk(question, BOOT.month);
+  }
+
+  $('form').addEventListener('submit', function (e) { e.preventDefault(); ask($('input').value); });
+  $('input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask($('input').value); }
+  });
+  $('newChat').addEventListener('click', function () {
+    if (busy) return;
+    google.script.run.withSuccessHandler(function () { $('log').innerHTML = ''; intro(); }).assistantNewChat();
+  });
+
+  google.script.run
+    .withSuccessHandler(function (history) {
+      if (!history.length) { intro(); return; }
+      history.forEach(function (m) { add(m.role === 'user' ? 'user' : 'bot', m.text); });
+    })
+    .withFailureHandler(function () { intro(); })
+    .assistantHistory();
+</script>
+</body>
+</html>

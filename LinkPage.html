@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  body { font-family: Arial, sans-serif; color: #202124; margin: 0; background: #F6F8F7; }
+  .box { max-width: 420px; margin: 12vh auto 0; background: #fff; border: 1px solid #D9D9D9; border-radius: 10px; padding: 28px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 10px; color: #1F5C46; }
+  p { font-size: 14px; line-height: 1.5; margin: 8px 0; }
+  button { background: #1F5C46; color: #fff; border: 0; border-radius: 6px; padding: 11px 24px; font-size: 14px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .err { color: #a00; }
+  .muted { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1 id="title">Connect a bank</h1>
+    <p id="text">Getting ready…</p>
+    <button id="open" style="display:none">Open bank sign in</button>
+    <p class="muted" id="hint"></p>
+    <p class="muted" id="fallback" style="display:none">
+      Bank's own sign in window did not open?<br><a id="tabLink" target="_blank">Use a browser tab instead</a>
+    </p>
+  </div>
+
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+  const BOOT = JSON.parse(<?!= JSON.stringify(boot) ?>);
+  const $ = function (id) { return document.getElementById(id); };
+  let handler = null;
+
+  if (BOOT.dialog) {
+    document.body.style.background = '#fff';
+    document.querySelector('.box').style.cssText = 'margin:0 auto;border:0;padding:16px 12px';
+    $('tabLink').href = BOOT.tabUrl;
+    $('tabLink').addEventListener('click', function () { setTimeout(google.script.host.close, 600); });
+  }
+
+  function say(text, isError) {
+    $('text').textContent = text;
+    $('text').className = isError ? 'err' : '';
+  }
+  function fail(err) {
+    $('open').style.display = 'none';
+    say((err && err.message) || String(err), true);
+    $('hint').textContent = 'Go back to the spreadsheet and try again.';
+  }
+  function done(res) {
+    $('open').style.display = 'none';
+    $('title').textContent = res.update ? 'Connection repaired' : 'Bank connected';
+    say(res.update
+      ? res.name + ' is working again.'
+      : res.name + ' is connected. ' + (res.added ? res.added + ' transactions are already in.' : 'Transactions will start arriving in a few minutes.') +
+        ' Older history keeps importing in the background.');
+    $('fallback').style.display = 'none';
+    $('hint').textContent = BOOT.dialog ? 'This window closes by itself.' : 'You can close this tab.';
+    if (BOOT.dialog) setTimeout(google.script.host.close, 3500);
+  }
+  function finish(publicToken, info) {
+    say('Saving the connection…');
+    google.script.run.withSuccessHandler(done).withFailureHandler(fail).linkFinish(BOOT.code, publicToken, info);
+  }
+
+  google.script.run
+    .withSuccessHandler(function (res) {
+      handler = Plaid.create({
+        token: res.linkToken,
+        onSuccess: function (publicToken, metadata) {
+          const inst = (metadata && metadata.institution) || {};
+          const info = { institutionId: inst.institution_id || '', name: inst.name || 'Bank', replace: false };
+          if (res.update) { finish(null, info); return; }
+          say('Checking…');
+          google.script.run
+            .withSuccessHandler(function (existing) {
+              if (existing) {
+                info.replace = confirm(existing.name + ' is already connected.\n\nOK: this replaces the old connection.\nCancel: keep both (a second login at the same bank).');
+              }
+              finish(publicToken, info);
+            })
+            .withFailureHandler(fail)
+            .linkCheck(BOOT.code, info.institutionId);
+        },
+        onExit: function (err) {
+          if (err) say('The bank sign in did not finish (' + (err.error_code || 'closed') + '). You can try again.', true);
+          else say('Sign in was closed. Press the button to try again.');
+          $('open').disabled = false;
+          $('open').style.display = 'inline-block';
+          if (BOOT.dialog) $('fallback').style.display = 'block';
+        }
+      });
+      say(res.update ? 'Sign in to your bank again to repair the connection.' : 'Sign in to your bank through Plaid.');
+      $('hint').textContent = 'If your bank opens its own window, allow popups for this page.';
+      if (BOOT.dialog) {
+        // On the sheet, Link opens straight away.
+        $('fallback').style.display = 'block';
+        handler.open();
+      } else {
+        $('open').style.display = 'inline-block';
+      }
+    })
+    .withFailureHandler(fail)
+    .linkStart(BOOT.code);
+
+  $('open').addEventListener('click', function () {
+    if (!handler) return;
+    $('open').disabled = true;
+    handler.open();
+  });
+</script>
+</body>
+</html>

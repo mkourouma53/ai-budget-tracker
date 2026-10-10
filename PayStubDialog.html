@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --primary: #1F5C46; --primary-text: #FFFFFF; --header: #E8F0EC; --border: #B7B7B7; --accent: #B7E1CD; --accent-text: #1F5C46; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 0; padding: 0 0 8px; }
+  .band { background: var(--primary); color: var(--primary-text); padding: 12px 16px; font-size: 14px; font-weight: bold; border-radius: 6px; margin-bottom: 12px; text-align: center; }
+  .band small { display: block; font-weight: normal; font-size: 12px; opacity: .9; margin-top: 3px; }
+  h3 { font-size: 13px; margin: 14px 0 6px; color: var(--primary); text-transform: uppercase; letter-spacing: .04em; }
+  .read { margin-bottom: 4px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 6px; }
+  .top { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .top label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #444; }
+  .line { display: grid; grid-template-columns: 1fr 100px 1fr 28px; gap: 6px; align-items: center; margin-bottom: 6px; }
+  input, select { padding: 6px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: #fff; width: 100%; }
+  input.money { text-align: right; }
+  button { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 8px 16px; font: inherit; cursor: pointer; }
+  button.main { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: bold; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.x { padding: 4px 0; width: 28px; color: #888; }
+  button.add { padding: 5px 12px; font-size: 12px; color: var(--primary); border-style: dashed; }
+  .sum { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--header); font-size: 12px; }
+  .msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: var(--accent); color: var(--accent-text); display: none; }
+  .msg.err { background: #F4CCCC; color: #7a0000; }
+  .muted { color: #666; font-size: 12px; }
+  .dep { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; margin-top: 6px; cursor: pointer; }
+  .foot { margin-top: 14px; text-align: center; }
+  .foot .buttons { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="band">Pay stub<small>Shows your gross pay, taxes withheld and 401K for one paycheck</small></div>
+
+  <div class="read" id="readRow" style="display:none">
+    <div style="margin-bottom:4px"><b>Read it for me</b> <span class="muted">PDF or photo. The file is sent whole to Anthropic.</span></div>
+    <input type="file" id="stub" accept=".pdf,image/png,image/jpeg,image/webp">
+  </div>
+
+  <h3>1. From the pay stub</h3>
+  <div class="top">
+    <label>Pay date <input type="date" id="payDate"></label>
+    <label>Net pay (the deposit) <input class="money" id="net" inputmode="decimal" placeholder="0.00"></label>
+    <label>Gross pay <input class="money" id="gross" inputmode="decimal" placeholder="0.00"></label>
+  </div>
+
+  <h3>2. What was withheld</h3>
+  <div id="lines"></div>
+  <button class="add" id="addLine" type="button">+ Add a deduction</button>
+  <div class="sum" id="sum"></div>
+
+  <h3>3. The deposit it explains</h3>
+  <div class="muted" id="depHint">Fill in the pay date and net pay, then press Find deposit.</div>
+  <div id="deposits"></div>
+  <div id="incomeRow" style="display:none;margin-top:8px">
+    <label class="muted">This deposit is not marked as income yet. Count it as
+      <select id="income" style="width:auto;display:inline-block"></select></label>
+  </div>
+
+  <div class="msg" id="msg"></div>
+  <div class="foot">
+    <div class="muted">These rows add up to zero cash, so nothing is counted twice.</div>
+    <div class="buttons">
+      <button id="close">Close</button>
+      <button id="find">Find deposit</button>
+      <button class="main" id="save" disabled>Save</button>
+    </div>
+  </div>
+
+<script>
+  const BOOT = JSON.parse(<?!= JSON.stringify(boot) ?>);
+  const $ = function (id) { return document.getElementById(id); };
+  (function () {
+    const c = BOOT.colors || {};
+    const set = function (n, v) { if (v) document.documentElement.style.setProperty(n, v); };
+    set('--primary', c['Primary']); set('--primary-text', c['Primary Text']); set('--header', c['Table Header']);
+    set('--border', c['Border']); set('--accent', c['Accent']); set('--accent-text', c['Accent Text']);
+    if (BOOT.font) document.body.style.fontFamily = BOOT.font + ', Arial, sans-serif';
+  })();
+
+  const NEW = '__new__';
+  let groups = [];       // [{type, names}] every category money can be withheld into
+  let deposits = [];
+  let chosen = '';
+
+  function toNum(text) { const v = Number(String(text).replace(/[^0-9.]/g, '')); return isNaN(v) ? 0 : v; }
+  function num(id) { return toNum($(id).value); }
+  function money(n) { return (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
+  function msg(text, isError) {
+    const el = $('msg');
+    if (!text) { el.style.display = 'none'; return; }
+    el.textContent = text; el.className = 'msg' + (isError ? ' err' : ''); el.style.display = 'block';
+    el.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Fills a category dropdown, grouped by type, ending with the option to make a new one. */
+  function fillSelect(sel, value) {
+    sel.innerHTML = '';
+    groups.forEach(function (g) {
+      if (!g.names.length) return;
+      const og = document.createElement('optgroup'); og.label = g.type;
+      g.names.forEach(function (name) { const o = document.createElement('option'); o.value = name; o.textContent = name; og.appendChild(o); });
+      sel.appendChild(og);
+    });
+    const o = document.createElement('option'); o.value = NEW; o.textContent = '+ New category…'; sel.appendChild(o);
+    if (value) sel.value = value;
+  }
+
+  /** One withheld line: what it is, how much, and where it goes. Any line can be removed. */
+  function addLine(label, category, amount) {
+    const row = document.createElement('div'); row.className = 'line';
+    const name = document.createElement('input'); name.className = 'label'; name.value = label || ''; name.placeholder = 'What it is, e.g. Dental';
+    const amt = document.createElement('input'); amt.className = 'money amount'; amt.placeholder = '0.00'; amt.inputMode = 'decimal';
+    if (amount > 0) amt.value = Number(amount).toFixed(2);
+    amt.addEventListener('input', total);
+    const sel = document.createElement('select'); sel.className = 'category';
+    fillSelect(sel, category);
+    let last = sel.value;
+    sel.addEventListener('change', function () {
+      if (sel.value !== NEW) { last = sel.value; return; }
+      sel.value = last;
+      newCategory(sel);
+    });
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.title = 'Remove this line';
+    x.addEventListener('click', function () { row.remove(); total(); });
+    row.appendChild(name); row.appendChild(amt); row.appendChild(sel); row.appendChild(x);
+    $('lines').appendChild(row);
+    return row;
+  }
+
+  function newCategory(sel) {
+    const name = (prompt('Name of the new category') || '').trim();
+    if (!name) return;
+    const types = ['Taxes', 'Investments', 'Savings', 'Expenses'];
+    const typed = (prompt('What kind is it? Type one of: ' + types.join(', '), 'Expenses') || '').trim().toLowerCase();
+    const type = types.filter(function (t) { return t.toLowerCase() === typed; })[0];
+    if (!type) { msg('Type must be one of: ' + types.join(', ') + '.', true); return; }
+    msg('Adding ' + name + '…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        groups.forEach(function (g) { if (g.type === res.type) g.names.push(res.name); });
+        // Every dropdown learns the new category; this one selects it.
+        Array.prototype.forEach.call(document.querySelectorAll('select.category'), function (other) {
+          const keep = other === sel ? res.name : other.value;
+          fillSelect(other, keep);
+        });
+        msg(res.name + ' was added to Settings as ' + res.type + '.');
+      })
+      .withFailureHandler(function (e) { msg(e.message || String(e), true); })
+      .addCategoryFromDialog(name, type);
+  }
+
+  function items() {
+    return Array.prototype.map.call(document.querySelectorAll('#lines .line'), function (row) {
+      return {
+        label: row.querySelector('.label').value.trim() || 'Deduction',
+        category: row.querySelector('.category').value,
+        amount: toNum(row.querySelector('.amount').value)
+      };
+    }).filter(function (it) { return it.amount > 0; });
+  }
+
+  function total() {
+    const withheld = items().reduce(function (t, it) { return t + it.amount; }, 0);
+    const net = num('net'), gross = num('gross');
+    let text = 'Withheld: ' + money(withheld) + '. Net + withheld = ' + money(net + withheld) + '.';
+    if (gross > 0) {
+      const gap = Math.round((gross - net - withheld) * 100) / 100;
+      text += gap === 0 ? ' Matches gross pay.' : ' Gross pay is ' + money(gross) + ', so ' + money(Math.abs(gap)) + (gap > 0 ? ' is still missing.' : ' too much is entered.');
+    }
+    $('sum').textContent = text;
+  }
+  ['net', 'gross'].forEach(function (id) { $(id).addEventListener('input', total); });
+  $('addLine').addEventListener('click', function () {
+    const row = addLine('', (groups.filter(function (g) { return g.type === 'Expenses'; })[0] || { names: [] }).names[0] || '', 0);
+    row.querySelector('.label').focus();
+  });
+
+  google.script.run.withSuccessHandler(function (res) {
+    groups = res.groups;
+    res.lines.forEach(function (line) { addLine(line.label, line.category, 0); });
+    if (res.aiEnabled) $('readRow').style.display = 'block';
+    res.income.forEach(function (name) { const o = document.createElement('option'); o.value = name; o.textContent = name; $('income').appendChild(o); });
+    total();
+  }).withFailureHandler(function (e) { msg(e.message || String(e), true); }).payStubInfo();
+
+  $('stub').addEventListener('change', function () {
+    const f = $('stub').files[0];
+    if (!f) return;
+    if (f.size > 15 * 1024 * 1024) { msg('That file is over 15 MB. Use a smaller scan or photo.', true); return; }
+    if (!confirm('This pay stub will be sent whole to Anthropic so the AI can read it. Continue?')) { $('stub').value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = function () {
+      msg('Reading the pay stub…');
+      const mime = f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'image/jpeg');
+      google.script.run
+        .withSuccessHandler(function (r) {
+          const put = function (id, v) { $(id).value = v > 0 ? Number(v).toFixed(2) : ''; };
+          if (/^\d{4}-\d{2}-\d{2}$/.test(r.pay_date)) $('payDate').value = r.pay_date;
+          put('net', r.net_pay); put('gross', r.gross_pay);
+          const byLabel = { 'Federal tax': r.federal_tax, 'State tax': r.state_tax, 'Local tax': r.local_tax,
+            'Social Security': r.social_security, 'Medicare': r.medicare, '401K': r.retirement_401k,
+            'Health insurance': r.health_insurance, 'Other deduction': r.other_deductions };
+          Array.prototype.forEach.call(document.querySelectorAll('#lines .line'), function (row) {
+            const v = byLabel[row.querySelector('.label').value.trim()];
+            if (v !== undefined) row.querySelector('.amount').value = v > 0 ? Number(v).toFixed(2) : '';
+          });
+          total();
+          msg('Filled in from the stub. Check every number against it, then press Find deposit.');
+        })
+        .withFailureHandler(function (e) { msg(e.message || String(e), true); })
+        .payStubRead({ data: String(reader.result).split(',')[1], mime: mime });
+    };
+    reader.readAsDataURL(f);
+  });
+
+  $('find').addEventListener('click', function () {
+    msg('');
+    if (!$('payDate').value || !(num('net') > 0)) { msg('Enter the pay date and the net pay first.', true); return; }
+    $('find').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        $('find').disabled = false;
+        deposits = res;
+        chosen = res.length === 1 ? res[0].id : '';
+        const box = $('deposits');
+        box.innerHTML = '';
+        $('depHint').textContent = res.length ? 'Pick the deposit this stub explains.' :
+          'No deposit of ' + money(num('net')) + ' was found within 10 days of that date. Check the amount, or wait for the deposit to sync.';
+        res.forEach(function (d) {
+          const row = document.createElement('label'); row.className = 'dep';
+          const input = document.createElement('input'); input.type = 'radio'; input.name = 'dep'; input.style.width = 'auto';
+          input.checked = d.id === chosen;
+          input.addEventListener('change', function () { chosen = d.id; picked(); });
+          const text = document.createElement('div');
+          const a = document.createElement('div'); a.style.fontWeight = 'bold'; a.textContent = d.desc;
+          const b = document.createElement('div'); b.className = 'muted'; b.textContent = d.date + ' · ' + d.account + ' · ' + d.category;
+          text.appendChild(a); text.appendChild(b);
+          row.appendChild(input); row.appendChild(text);
+          box.appendChild(row);
+        });
+        picked();
+      })
+      .withFailureHandler(function (e) { $('find').disabled = false; msg(e.message || String(e), true); })
+      .payStubFind({ payDate: $('payDate').value, net: num('net') });
+  });
+
+  function picked() {
+    const d = deposits.filter(function (x) { return x.id === chosen; })[0];
+    $('save').disabled = !d;
+    const isIncome = d && Array.prototype.some.call($('income').options, function (o) { return o.value === d.category; });
+    $('incomeRow').style.display = d && !isIncome ? 'block' : 'none';
+  }
+
+  $('save').addEventListener('click', function () {
+    msg('');
+    const list = items();
+    if (!list.length) { msg('Enter at least one amount that was withheld.', true); return; }
+    $('save').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) { msg(res.note, false); $('save').disabled = false; })
+      .withFailureHandler(function (e) { $('save').disabled = false; msg(e.message || String(e), true); })
+      .payStubSave({ depositId: chosen, payDate: $('payDate').value, gross: num('gross'), incomeCategory: $('income').value, items: list });
+  });
+
+  $('close').addEventListener('click', function () { google.script.host.close(); });
+</script>
+</body>
+</html>

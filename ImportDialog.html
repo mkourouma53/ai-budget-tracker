@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --primary: #1F5C46; --primary-text: #FFFFFF; --header: #E8F0EC; --band: #F6F8F7; --border: #B7B7B7; --bad: #CC0000; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 0; padding: 0 0 8px; text-align: center; }
+  .band { background: var(--primary); color: var(--primary-text); padding: 12px 16px; font-size: 14px; font-weight: bold; border-radius: 6px; margin-bottom: 14px; }
+  .band small { display: block; font-weight: normal; font-size: 12px; opacity: .9; margin-top: 3px; }
+  table { text-align: left; }
+  h3 { font-size: 13px; margin: 14px 0 6px; color: var(--primary); text-transform: uppercase; letter-spacing: .04em; }
+  h3:first-child { margin-top: 0; }
+  .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  select, input[type=text] { padding: 6px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  label { font-size: 12px; color: #444; }
+  .map label { display: flex; flex-direction: column; gap: 3px; }
+  button { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 8px 16px; font: inherit; cursor: pointer; }
+  button.main { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: bold; }
+  button:disabled { opacity: .5; cursor: default; }
+  .wrap { border: 1px solid var(--border); border-radius: 6px; max-height: 250px; overflow: auto; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th { background: var(--header); text-align: left; position: sticky; top: 0; padding: 5px 8px; }
+  td { padding: 4px 8px; border-top: 1px solid #eee; white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+  td.r, th.r { text-align: right; }
+  tr.have td { color: #aaa; }
+  .neg { color: var(--bad); }
+  .muted { color: #666; font-size: 12px; }
+  .msg { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: var(--header); display: none; }
+  .msg.err { background: #F4CCCC; color: #7a0000; }
+  .foot { margin-top: 14px; }
+  .foot .buttons { display: flex; justify-content: center; gap: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="band">Import a statement<small>For banks Plaid cannot reach, and for older history</small></div>
+  <h3>1. Account</h3>
+  <div class="line">
+    <select id="account"></select>
+    <span id="newAccount" style="display:none" class="line">
+      <input type="text" id="newName" placeholder="Name, e.g. Checking" size="18">
+      <input type="text" id="newFour" placeholder="Last 4 digits" size="10" maxlength="4">
+    </span>
+  </div>
+
+  <h3>2. File</h3>
+  <div class="line">
+    <input type="file" id="file" accept=".csv,.ofx,.qfx,.txt">
+  </div>
+  <div class="muted" id="fileHint" style="margin-top:6px">CSV, OFX or QFX. The file is read here in the dialog.</div>
+
+  <div id="csv" style="display:none">
+    <h3>3. Columns</h3>
+    <div class="line map">
+      <label>Date <select id="mDate"></select></label>
+      <label>Description <select id="mDesc"></select></label>
+      <label>Amount <select id="mAmount"></select></label>
+      <label>or Debit <select id="mDebit"></select></label>
+      <label>and Credit <select id="mCredit"></select></label>
+    </div>
+    <div class="line" style="margin-top:8px">
+      <label><input type="checkbox" id="header" checked> First row is a header</label>
+      <label><input type="checkbox" id="negative" checked> Spending is negative in this file</label>
+    </div>
+  </div>
+
+  <div id="previewBox" style="display:none">
+    <h3 id="previewTitle">Preview</h3>
+    <div class="wrap"><table>
+      <thead><tr><th>Date</th><th>Description</th><th class="r">Amount</th><th>Category</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <div class="muted" id="counts" style="margin-top:6px"></div>
+  </div>
+
+  <div class="msg" id="msg"></div>
+  <div class="foot">
+    <div class="muted">Imported rows go through Review like synced ones.</div>
+    <div class="buttons">
+      <button id="close">Close</button>
+      <button id="preview" disabled>Preview</button>
+      <button class="main" id="import" disabled>Import</button>
+    </div>
+  </div>
+
+<script>
+  const BOOT = JSON.parse(<?!= JSON.stringify(boot) ?>);
+  const $ = function (id) { return document.getElementById(id); };
+  (function () {
+    const c = BOOT.colors || {};
+    const set = function (n, v) { if (v) document.documentElement.style.setProperty(n, v); };
+    set('--primary', c['Primary']); set('--primary-text', c['Primary Text']); set('--header', c['Table Header']);
+    set('--band', c['Band']); set('--border', c['Border']); set('--bad', c['Negative Text']);
+    if (BOOT.font) document.body.style.fontFamily = BOOT.font + ', Arial, sans-serif';
+  })();
+
+  let info = { accounts: [], mappings: {} };
+  let kind = '';        // csv | ofx
+  let grid = [];        // CSV cells
+  let parsed = [];      // rows ready for the server: {date, desc, amount}
+  let previewed = false;
+  let pdfRows = [];     // what the AI read from a PDF statement
+  const NEW = '__new__';
+
+  function msg(text, isError) {
+    const el = $('msg');
+    if (!text) { el.style.display = 'none'; return; }
+    el.textContent = text;
+    el.className = 'msg' + (isError ? ' err' : '');
+    el.style.display = 'block';
+    fit();
+  }
+  function money(n) {
+    const s = Math.abs(n).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    return n < 0 ? '-' + s : s;
+  }
+  function account() {
+    if ($('account').value !== NEW) return $('account').value;
+    const name = $('newName').value.trim();
+    const four = $('newFour').value.trim();
+    return name ? (name + ' ' + four).trim() : '';
+  }
+
+  google.script.run.withSuccessHandler(function (res) {
+    info = res;
+    const sel = $('account');
+    res.accounts.forEach(function (a) { const o = document.createElement('option'); o.value = a; o.textContent = a; sel.appendChild(o); });
+    const o = document.createElement('option'); o.value = NEW; o.textContent = 'New account…'; sel.appendChild(o);
+    if (res.aiEnabled) {
+      $('file').accept = '.csv,.ofx,.qfx,.txt,.pdf';
+      $('fileHint').textContent = 'CSV, OFX, QFX or PDF. A PDF is sent whole to Anthropic to be read; the others stay here.';
+    }
+    accountChanged();
+  }).withFailureHandler(function (e) { msg(e.message || String(e), true); }).importInfo();
+
+  function accountChanged() {
+    $('newAccount').style.display = $('account').value === NEW ? 'inline-flex' : 'none';
+    if (kind === 'csv') applySavedMapping();
+    stale();
+  }
+  $('account').addEventListener('change', accountChanged);
+
+  // ---- Reading the file
+  $('file').addEventListener('change', function () {
+    const f = $('file').files[0];
+    if (!f) return;
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { readPdf(f); return; }
+    const reader = new FileReader();
+    reader.onload = function () {
+      const text = String(reader.result);
+      msg('');
+      if (/<OFX>|<STMTTRN>/i.test(text)) {
+        kind = 'ofx';
+        $('csv').style.display = 'none';
+      } else {
+        kind = 'csv';
+        grid = parseCsv(text);
+        if (!grid.length) { msg('That file has no rows.', true); return; }
+        fillMapping();
+        $('csv').style.display = 'block';
+      }
+      window.fileText = text;
+      stale();
+    };
+    reader.readAsText(f);
+  });
+
+  function readPdf(f) {
+    kind = '';
+    $('csv').style.display = 'none';
+    stale();
+    if (!info.aiEnabled) { msg('PDF statements need AI switched on and an Anthropic key. Use a CSV, OFX or QFX file.', true); return; }
+    if (f.size > 20 * 1024 * 1024) { msg('That PDF is over 20 MB. Split it into smaller statements.', true); return; }
+    if (!confirm('This PDF will be sent whole to Anthropic so the AI can read its transactions. Continue?')) { $('file').value = ''; return; }
+    const reader = new FileReader();
+    reader.onload = function () {
+      msg('Reading the statement. This can take a minute…');
+      google.script.run
+        .withSuccessHandler(function (rows) {
+          pdfRows = rows;
+          kind = 'pdf';
+          msg(rows.length + ' transactions read. Check them in the preview before importing.');
+          stale();
+        })
+        .withFailureHandler(function (e) { msg(e.message || String(e), true); })
+        .importReadPdf({ data: String(reader.result).split(',')[1], mime: 'application/pdf' });
+    };
+    reader.readAsDataURL(f);
+  }
+
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row);
+        row = [];
+      } else cell += ch;
+    }
+    row.push(cell);
+    if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row);
+    return rows;
+  }
+
+  function fillMapping() {
+    const width = grid.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+    const head = grid[0] || [];
+    ['mDate', 'mDesc', 'mAmount', 'mDebit', 'mCredit'].forEach(function (id) {
+      const sel = $(id);
+      sel.innerHTML = '';
+      const none = document.createElement('option'); none.value = '-1'; none.textContent = '(none)'; sel.appendChild(none);
+      for (let i = 0; i < width; i++) {
+        const o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = String.fromCharCode(65 + (i % 26)) + ': ' + String(head[i] || '').slice(0, 22);
+        sel.appendChild(o);
+      }
+    });
+    // A first guess from the header names
+    const find = function (re) { for (let i = 0; i < head.length; i++) if (re.test(String(head[i]))) return i; return -1; };
+    $('mDate').value = String(find(/date/i));
+    $('mDesc').value = String(find(/desc|memo|payee|name|merchant|detail/i));
+    $('mAmount').value = String(find(/^\s*amount|amount\s*$/i));
+    $('mDebit').value = String(find(/debit|withdraw/i));
+    $('mCredit').value = String(find(/credit|deposit/i));
+    applySavedMapping();
+  }
+
+  function applySavedMapping() {
+    const m = info.mappings[account()];
+    if (!m) return;
+    const set = function (id, v) { if (v !== undefined && $(id).querySelector('option[value="' + v + '"]')) $(id).value = String(v); };
+    set('mDate', m.date); set('mDesc', m.desc); set('mAmount', m.amount); set('mDebit', m.debit); set('mCredit', m.credit);
+    if (m.header !== undefined) $('header').checked = !!m.header;
+    if (m.negative !== undefined) $('negative').checked = !!m.negative;
+  }
+
+  function mapping() {
+    return { date: Number($('mDate').value), desc: Number($('mDesc').value), amount: Number($('mAmount').value),
+      debit: Number($('mDebit').value), credit: Number($('mCredit').value),
+      header: $('header').checked, negative: $('negative').checked };
+  }
+
+  function toIso(text) {
+    const s = String(text).trim();
+    let m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/.exec(s);
+    if (m) return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
+    m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(s);
+    if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[1]) + '-' + pad(m[2]);
+    m = /^(\d{4})(\d{2})(\d{2})/.exec(s);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? '' : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function pad(n) { return ('0' + n).slice(-2); }
+  function toNumber(text) {
+    let s = String(text == null ? '' : text).trim();
+    if (!s) return NaN;
+    const negative = /^\(.*\)$/.test(s) || /^-/.test(s) || /-$/.test(s);
+    s = s.replace(/[^0-9.]/g, '');
+    if (!s) return NaN;
+    return (negative ? -1 : 1) * Number(s);
+  }
+
+  /** Rows in the bank's direction: money leaving is positive. */
+  function buildRows() {
+    const out = [];
+    if (kind === 'pdf') {
+      return pdfRows.map(function (r) { return { date: toIso(r.date), desc: r.desc, amount: Number(r.amount) }; })
+        .filter(function (r) { return r.date && !isNaN(r.amount); });
+    }
+    if (kind === 'ofx') {
+      const text = window.fileText;
+      const blocks = text.split(/<STMTTRN>/i).slice(1);
+      const tag = function (b, name) { const m = new RegExp('<' + name + '>([^<\\r\\n]*)', 'i').exec(b); return m ? m[1].trim() : ''; };
+      blocks.forEach(function (b) {
+        const amount = Number(tag(b, 'TRNAMT'));
+        const date = toIso(tag(b, 'DTPOSTED'));
+        const desc = [tag(b, 'NAME'), tag(b, 'MEMO')].filter(function (x) { return x; }).join(' ');
+        if (date && !isNaN(amount)) out.push({ date: date, desc: desc, amount: -amount });   // OFX: spending is negative
+      });
+      return out;
+    }
+    const m = mapping();
+    if (m.date < 0 || m.desc < 0 || (m.amount < 0 && m.debit < 0 && m.credit < 0)) {
+      throw new Error('Choose the Date and Description columns, and either Amount or Debit and Credit.');
+    }
+    grid.slice(m.header ? 1 : 0).forEach(function (r) {
+      const date = toIso(r[m.date] || '');
+      let amount;
+      if (m.amount >= 0) {
+        amount = toNumber(r[m.amount]);
+        if (m.negative) amount = -amount;
+      } else {
+        const debit = Math.abs(toNumber(r[m.debit]) || 0);
+        const credit = Math.abs(toNumber(r[m.credit]) || 0);
+        amount = debit - credit;
+        if (!debit && !credit) amount = NaN;
+      }
+      if (date && !isNaN(amount)) out.push({ date: date, desc: String(r[m.desc] || '').trim(), amount: amount });
+    });
+    return out;
+  }
+
+  /** The dialog starts short and grows only when there is more to show. */
+  function fit() {
+    setTimeout(function () {
+      google.script.host.setHeight(Math.min(640, Math.max(250, document.body.scrollHeight + 16)));
+    }, 30);
+  }
+
+  function stale() {
+    previewed = false;
+    $('previewBox').style.display = 'none';
+    fit();
+    $('import').disabled = true;
+    $('preview').disabled = !kind;
+  }
+  ['mDate', 'mDesc', 'mAmount', 'mDebit', 'mCredit', 'header', 'negative'].forEach(function (id) { $(id).addEventListener('change', stale); });
+
+  $('preview').addEventListener('click', function () {
+    msg('');
+    const acct = account();
+    if (!acct) { msg('Pick an account, or give the new one a name.', true); return; }
+    try { parsed = buildRows(); } catch (e) { msg(e.message, true); return; }
+    if (!parsed.length) { msg('No rows with a date and an amount were found. Check the columns.', true); return; }
+    $('preview').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        $('preview').disabled = false;
+        const body = $('rows');
+        body.innerHTML = '';
+        let fresh = 0;
+        parsed.forEach(function (r, i) {
+          const p = res[i] || {};
+          if (!p.have) fresh++;
+          const tr = document.createElement('tr');
+          if (p.have) tr.className = 'have';
+          const cell = function (text, cls) { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td); };
+          cell(r.date); cell(r.desc);
+          cell(money(r.amount), 'r' + (r.amount < 0 && !p.have ? ' neg' : ''));
+          cell(p.category || ''); cell(p.have ? 'already have' : '');
+          body.appendChild(tr);
+        });
+        $('previewTitle').textContent = 'Preview: ' + acct;
+        $('counts').textContent = fresh + ' new, ' + (parsed.length - fresh) + ' already here. Money coming in shows as negative.';
+        $('previewBox').style.display = 'block';
+        fit();
+        previewed = true;
+        $('import').disabled = fresh === 0;
+      })
+      .withFailureHandler(function (e) { $('preview').disabled = false; msg(e.message || String(e), true); })
+      .importPreview(acct, parsed);
+  });
+
+  $('import').addEventListener('click', function () {
+    if (!previewed) return;
+    $('import').disabled = true;
+    $('preview').disabled = true;
+    msg('Importing…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        msg(res.added + ' added, ' + res.skipped + ' skipped as already here.' +
+          (res.months.length ? ' Months: ' + res.months.join(', ') + '.' : '') +
+          (res.added && res.refreshed < res.months.length ? ' Use New Month to make tabs for months that do not have one.' : ''));
+        stale();
+        $('preview').disabled = true;
+      })
+      .withFailureHandler(function (e) { $('preview').disabled = false; msg(e.message || String(e), true); })
+      .importCommit(account(), parsed, kind === 'csv' ? mapping() : null);
+  });
+
+  $('close').addEventListener('click', function () { google.script.host.close(); });
+</script>
+</body>
+</html>

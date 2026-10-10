@@ -1,0 +1,5 @@
+# Holds the script id of a private workbook
+.clasp.json
+.clasprc.json
+node_modules/
+.DS_Store

@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root { --primary: #1F5C46; --primary-text: #FFFFFF; --accent: #B7E1CD; --accent-text: #1F5C46;
+          --header: #E8F0EC; --band: #F6F8F7; --border: #B7B7B7; --bad: #CC0000; --new: #FCE8B2; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #202124; margin: 0; padding: 12px; }
+  .tabs { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+  .tabs button { flex: 1; border: 0; background: #fff; padding: 7px 4px; font: inherit; cursor: pointer; color: #444; }
+  .tabs button.on { background: var(--primary); color: var(--primary-text); font-weight: bold; }
+  .progress { color: #666; font-size: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .link { color: var(--primary); cursor: pointer; text-decoration: underline; background: none; border: 0; padding: 0; font: inherit; font-size: 12px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .card-top { background: var(--header); padding: 10px 12px; }
+  .date { font-size: 12px; color: #555; }
+  .desc { font-size: 15px; font-weight: bold; margin: 4px 0; word-break: break-word; }
+  .amount { font-size: 20px; font-weight: bold; }
+  .neg { color: var(--bad); }
+  .account { font-size: 12px; color: #555; margin-top: 2px; }
+  .card-body { padding: 10px 12px; }
+  label.field { display: block; font-size: 11px; font-weight: bold; color: #666; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+  select { width: 100%; padding: 7px 6px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  .from { font-size: 12px; color: #666; margin: 6px 0 2px; }
+  .always { display: flex; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 12px; }
+  .others { font-size: 12px; color: #666; margin-top: 4px; min-height: 15px; }
+  .share { font-size: 12px; background: var(--accent); color: var(--accent-text); border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 12px; }
+  button.act { border: 1px solid var(--border); background: #fff; border-radius: 6px; padding: 9px 4px; font: inherit; cursor: pointer; }
+  button.act:hover { background: var(--band); }
+  button.act.main { background: var(--primary); color: var(--primary-text); border-color: var(--primary); font-weight: bold; grid-column: 1 / -1; }
+  button.act.wide { grid-column: 1 / -1; }
+  button.act:disabled { opacity: .5; cursor: default; }
+  .all { margin-top: 12px; width: 100%; }
+  .hint { font-size: 11px; color: #888; margin-top: 6px; text-align: center; }
+  .note { margin-top: 10px; padding: 8px 10px; border-radius: 6px; background: var(--accent); color: var(--accent-text); font-size: 12px; display: none; }
+  .note.err { background: #F4CCCC; color: #7a0000; }
+  .empty { text-align: center; padding: 28px 8px; color: #555; }
+  .empty b { display: block; font-size: 16px; color: var(--primary); margin-bottom: 6px; }
+  .saving { font-size: 11px; color: #888; }
+  .rows { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; padding: 7px 8px; border-bottom: 1px solid #e6e6e6; cursor: pointer; align-items: center; }
+  .row:last-child { border-bottom: 0; }
+  .row:hover { background: var(--band); }
+  .row.done { opacity: .45; }
+  .row .n { color: #888; font-size: 11px; text-align: right; }
+  .row .d { font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .s { font-size: 11px; color: #666; }
+  .row .a { font-weight: bold; white-space: nowrap; text-align: right; }
+  .row.pick { grid-template-columns: 20px 1fr auto; }
+  .tag { display: inline-block; font-size: 10px; background: var(--new); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
+  .sum { font-size: 12px; margin: 8px 0; padding: 6px 8px; background: var(--header); border-radius: 6px; }
+  h3 { font-size: 14px; margin: 0 0 4px; }
+  .sub { font-size: 12px; color: #555; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+  <div class="tabs" id="scope">
+    <button id="scopeMonth" class="on"></button>
+    <button id="scopeAll">All months</button>
+  </div>
+  <div class="progress">
+    <span id="count"></span>
+    <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button></span>
+  </div>
+
+  <div id="loading" class="empty">Loading…</div>
+
+  <!-- One transaction -->
+  <div id="card" class="card" style="display:none">
+    <div class="card-top">
+      <div class="date" id="date"></div>
+      <div class="desc" id="desc"></div>
+      <div class="amount" id="amount"></div>
+      <div class="account" id="account"></div>
+    </div>
+    <div class="card-body">
+      <label class="field" for="category">Category</label>
+      <select id="category"></select>
+      <div class="from" id="from"></div>
+      <label class="always" id="alwaysRow" style="display:none">
+        <input type="checkbox" id="always" checked> Always do this for this merchant
+      </label>
+      <div class="others" id="others"></div>
+      <div class="share" id="share" style="display:none"></div>
+      <div id="depositRow" style="display:none;margin-top:10px">
+        <label class="field" for="deposit">What is this deposit?</label>
+        <select id="deposit"></select>
+      </div>
+      <div class="actions">
+        <button class="act main" id="approve">Approve</button>
+        <button class="act wide" id="link" style="display:none"></button>
+        <button class="act" id="hide">Hide</button>
+        <button class="act" id="skip">Skip</button>
+        <button class="act" id="back">Back</button>
+      </div>
+      <div class="hint">Enter approves. Changing the category and approving saves it.</div>
+    </div>
+  </div>
+
+  <!-- The whole queue: click one to jump to it -->
+  <div id="list" style="display:none">
+    <div class="rows" id="rows"></div>
+  </div>
+
+  <!-- Linking repayments -->
+  <div id="picker" style="display:none">
+    <h3 id="pickTitle"></h3>
+    <div class="sub" id="pickSub"></div>
+    <input type="text" id="pickSearch" placeholder="Search by name, amount or category" style="width:100%;padding:7px 6px;font:inherit;border:1px solid var(--border);border-radius:6px;margin-bottom:6px">
+    <div class="rows" id="pickRows" style="max-height:300px;overflow:auto"></div>
+    <button class="link" id="pickMore" style="margin-top:6px;display:none"></button>
+    <div class="sum" id="pickSum" style="display:none"></div>
+    <div class="actions">
+      <button class="act main" id="pickLink">Link</button>
+      <button class="act wide" id="pickCancel">Cancel</button>
+    </div>
+  </div>
+
+  <div id="done" class="empty" style="display:none">
+    <b>All caught up</b>
+    <span id="doneText">Nothing is waiting for review.</span>
+  </div>
+
+  <button class="act all" id="approveAll" style="display:none">Approve All Remaining</button>
+  <div class="note" id="note"></div>
+
+<script>
+  const BOOT = JSON.parse(<?!= JSON.stringify(boot) ?>);
+  const $ = function (id) { return document.getElementById(id); };
+
+  // Theme
+  // Theme. Asked for again every few seconds, so a change on Settings shows here while the sidebar stays open.
+  function applyTheme(t) {
+    const c = (t && t.colors) || {};
+    const set = function (name, value) { if (value) document.documentElement.style.setProperty(name, value); };
+    set('--primary', c['Primary']); set('--primary-text', c['Primary Text']);
+    set('--accent', c['Accent']); set('--accent-text', c['Accent Text']);
+    set('--header', c['Table Header']); set('--band', c['Band']);
+    set('--border', c['Border']); set('--bad', c['Negative Text']); set('--new', c['Unreviewed']);
+    if (t && t.font) document.body.style.fontFamily = t.font + ', Arial, sans-serif';
+  }
+  applyTheme(BOOT);
+  setInterval(function () {
+    if (document.hidden) return;
+    google.script.run.withSuccessHandler(applyTheme).withFailureHandler(function () {}).sidebarTheme();
+  }, 6000);
+
+  let scope = BOOT.month ? 'month' : 'all';
+  let queue = [];           // each item gains .done once acted on
+  let categories = [];
+  let income = [];
+  let transferName = 'Transfer';
+  let index = 0;            // the item on the card
+  let view = 'card';        // card | list | picker
+  let pending = 0;          // server calls still running
+  let sinceRefresh = 0;     // actions since the month lists were last rewritten
+  const touched = {};       // month keys whose lists need rewriting
+  let pick = null;          // { mode, options, chosen:{} } while linking
+
+  if (BOOT.month) $('scopeMonth').textContent = BOOT.monthLabel;
+  else $('scope').style.display = 'none';
+
+  function money(n) {
+    const s = Math.abs(n).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    return n < 0 ? '-' + s : s;
+  }
+  function note(text, isError) {
+    const el = $('note');
+    if (!text) { el.style.display = 'none'; return; }
+    el.textContent = text;
+    el.className = 'note' + (isError ? ' err' : '');
+    el.style.display = 'block';
+  }
+  function left() { return queue.filter(function (it) { return !it.done; }); }
+  function busy(delta) {
+    pending += delta;
+    $('saving').textContent = pending > 0 ? 'Saving…' : '';
+    if (pending === 0 && !left().length) flush();
+  }
+  function flush() {
+    const keys = Object.keys(touched);
+    if (!keys.length) return;
+    keys.forEach(function (k) { delete touched[k]; });
+    sinceRefresh = 0;
+    google.script.run.withFailureHandler(function () {}).reviewRefresh(keys);
+  }
+  function fail(err) { note(err.message || String(err), true); busy(-1); }
+
+  function load(keepId) {
+    ['card', 'list', 'picker', 'done', 'approveAll'].forEach(function (id) { $(id).style.display = 'none'; });
+    $('loading').style.display = 'block';
+    google.script.run
+      .withSuccessHandler(function (res) {
+        queue = res.items;
+        categories = res.categories;
+        income = res.income || [];
+        transferName = res.transfer || 'Transfer';
+        index = 0;
+        if (keepId) queue.forEach(function (it, i) { if (it.id === keepId) index = i; });
+        $('loading').style.display = 'none';
+        // A long queue opens as a list so any transaction can be picked directly.
+        view = (!keepId && queue.length > 8) ? 'list' : 'card';
+        render();
+      })
+      .withFailureHandler(function (err) { $('loading').style.display = 'none'; note(err.message || String(err), true); })
+      .reviewGetQueue(scope === 'month' ? BOOT.month : null);
+  }
+
+  /** Moves to the next item still waiting, wrapping around. */
+  function advance() {
+    for (let step = 1; step <= queue.length; step++) {
+      const i = (index + step) % queue.length;
+      if (!queue[i].done) { index = i; return; }
+    }
+  }
+
+  function render() {
+    const waiting = left();
+    ['card', 'list', 'picker', 'done'].forEach(function (id) { $(id).style.display = 'none'; });
+    $('count').textContent = waiting.length ? waiting.length + ' to review' : '';
+    $('toggleView').textContent = !waiting.length || view === 'picker' ? '' : (view === 'list' ? 'One at a time' : 'Show list');
+    $('approveAll').style.display = (waiting.length > 1 && view !== 'picker') ? 'block' : 'none';
+    if (!waiting.length) {
+      $('done').style.display = 'block';
+      $('doneText').textContent = queue.length ? 'You reviewed everything in this queue.' : 'Nothing is waiting for review.';
+      if (pending === 0) flush();
+      return;
+    }
+    if (view === 'list') return renderList();
+    if (view === 'picker') return renderPicker();
+    if (queue[index].done) advance();
+    renderCard();
+  }
+
+  function renderList() {
+    $('list').style.display = 'block';
+    const box = $('rows');
+    box.innerHTML = '';
+    queue.forEach(function (it, i) {
+      const row = document.createElement('div');
+      row.className = 'row' + (it.done ? ' done' : '');
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = i + 1;
+      const mid = document.createElement('div'); mid.style.minWidth = '0';
+      const d = document.createElement('div'); d.className = 'd'; d.textContent = it.desc;
+      const s = document.createElement('div'); s.className = 's';
+      s.textContent = it.date.replace(/^\w+, /, '').replace(/, \d{4}$/, '') + ' · ' + it.category + (it.done ? ' · done' : '');
+      mid.appendChild(d); mid.appendChild(s);
+      const a = document.createElement('div'); a.className = 'a' + (it.amount < 0 ? ' neg' : ''); a.textContent = money(it.amount);
+      row.appendChild(n); row.appendChild(mid); row.appendChild(a);
+      if (!it.done) row.addEventListener('click', function () { index = i; view = 'card'; note(''); render(); });
+      box.appendChild(row);
+    });
+  }
+
+  function renderCard() {
+    const it = queue[index];
+    $('card').style.display = 'block';
+    $('date').textContent = '#' + (index + 1) + ' · ' + it.date;
+    $('desc').textContent = it.desc;
+    $('amount').textContent = money(it.amount);
+    $('amount').className = 'amount' + (it.amount < 0 ? ' neg' : '');
+    $('account').textContent = it.account;
+
+    const sel = $('category');
+    sel.innerHTML = '';
+    const names = categories.slice();
+    if (it.category && names.indexOf(it.category) < 0) names.unshift(it.category);
+    names.forEach(function (name) {
+      const o = document.createElement('option');
+      o.value = name; o.textContent = name;
+      sel.appendChild(o);
+    });
+    sel.value = it.category;
+    const where = { Rule: 'a rule', Plaid: 'the bank', AI: 'AI', Default: 'the default', Edited: 'your choice' }[it.source];
+    $('from').textContent = where ? 'Suggested by ' + where : '';
+    $('always').checked = true;
+    $('alwaysRow').style.display = 'none';
+    $('others').textContent = it.others > 0
+      ? it.others + ' other ' + (it.others === 1 ? 'transaction shares' : 'transactions share') + ' this merchant'
+      : '';
+    $('approve').textContent = 'Approve';
+
+    // Shared costs
+    const link = $('link');
+    if (it.kind === 'in') {
+      link.style.display = 'block';
+      link.textContent = it.linked ? 'Linked · change expense' : 'Repayment or refund · link to expense';
+    } else if (it.kind === 'out') {
+      link.style.display = 'block';
+      link.textContent = it.repaid ? 'Shared · change repayments' : 'Shared · pick repayments';
+    } else {
+      link.style.display = 'none';
+    }
+    // Money that came in and is not income yet: one question settles it.
+    const dep = $('deposit');
+    $('depositRow').style.display = it.kind === 'in' ? 'block' : 'none';
+    if (it.kind === 'in') {
+      dep.innerHTML = '';
+      const opt = function (value, text) { const o = document.createElement('option'); o.value = value; o.textContent = text; dep.appendChild(o); };
+      opt('', 'Choose…');
+      income.forEach(function (name) { opt('income:' + name, 'Income: ' + name); });
+      opt('repayment', 'A friend paying me back');
+      opt('refund', 'A refund for a purchase');
+      opt('transfer', 'A transfer from my own account');
+    }
+    const share = $('share');
+    if (it.repaid) {
+      share.style.display = 'block';
+      share.textContent = it.repaid.count + (it.repaid.count === 1 ? ' payment' : ' payments') + ' totaling ' +
+        money(it.repaid.total) + ' repaid. Your share: ' + money(it.amount - it.repaid.total) + '.';
+    } else {
+      share.style.display = 'none';
+    }
+    $('approve').focus();
+  }
+
+  $('category').addEventListener('change', function () {
+    const changed = $('category').value !== queue[index].category;
+    $('alwaysRow').style.display = changed ? 'flex' : 'none';
+    $('approve').textContent = changed ? 'Save category' : 'Approve';
+  });
+
+  function send(action, item) {
+    sinceRefresh++;
+    busy(1);
+    google.script.run
+      .withSuccessHandler(function (res) {
+        touched[item.month] = true;
+        (res.months || []).forEach(function (k) { touched[k] = true; });
+        if (res.note) note(res.note, false);
+        busy(-1);
+        // The month list is redrawn as soon as the saves have caught up, so an
+        // approved row turns white straight away.
+        if (pending === 0) flush();
+      })
+      .withFailureHandler(function (err) {
+        item.done = false;
+        note((err.message || String(err)) + ' "' + item.desc + '" was not saved.', true);
+        busy(-1);
+        render();
+      })
+      .reviewAct(action);
+  }
+
+  function approve() {
+    const it = queue[index];
+    if (!it || it.done) return;
+    const chosen = $('category').value;
+    note('');
+    if (chosen !== it.category) {
+      send({ id: it.id, type: 'category', category: chosen, always: $('always').checked }, it);
+      it.category = chosen;
+    } else {
+      send({ id: it.id, type: 'approve' }, it);
+    }
+    it.done = true;
+    advance();
+    render();
+  }
+
+  $('deposit').addEventListener('change', function () {
+    const it = queue[index];
+    const answer = $('deposit').value;
+    if (!it || !answer) return;
+    note('');
+    // A refund is linked to its purchase exactly like a repayment, and then sits under it on the month list.
+    if (answer === 'repayment' || answer === 'refund') { $('deposit').value = ''; $('link').click(); return; }
+    // Income or a transfer. The answer becomes a rule for this payer.
+    const category = answer === 'transfer' ? transferName : answer.slice(7);
+    send({ id: it.id, type: 'category', category: category, always: true }, it);
+    it.done = true;
+    advance();
+    render();
+  });
+
+  $('approve').addEventListener('click', approve);
+  $('hide').addEventListener('click', function () {
+    const it = queue[index];
+    note('');
+    send({ id: it.id, type: 'hide' }, it);
+    it.done = true;
+    advance();
+    render();
+  });
+  $('skip').addEventListener('click', function () { note(''); advance(); render(); });
+  $('back').addEventListener('click', function () {
+    for (let step = 1; step <= queue.length; step++) {
+      const i = (index - step + queue.length) % queue.length;
+      if (!queue[i].done) { index = i; break; }
+    }
+    render();
+  });
+  $('toggleView').addEventListener('click', function () { view = view === 'list' ? 'card' : 'list'; render(); });
+
+  $('approveAll').addEventListener('click', function () {
+    const rest = left();
+    if (!confirm('Approve the remaining ' + rest.length + ' transactions with their suggested categories?')) return;
+    // Counted as busy before the screen changes, so the month lists are only
+    // rewritten after the approvals have been saved, never before.
+    busy(1);
+    rest.forEach(function (it) { it.done = true; });
+    render();
+    google.script.run
+      .withSuccessHandler(function (res) {
+        rest.forEach(function (it) { touched[it.month] = true; });
+        (res.months || []).forEach(function (k) { touched[k] = true; });
+        note(res.note, false);
+        busy(-1);
+      })
+      .withFailureHandler(function (err) {
+        rest.forEach(function (it) { it.done = false; });
+        fail(err);
+        render();
+      })
+      .reviewApproveAll(rest.map(function (it) { return it.id; }));
+  });
+
+  // ---- Linking repayments
+  $('link').addEventListener('click', function () {
+    const it = queue[index];
+    note('');
+    $('link').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        $('link').disabled = false;
+        pick = { mode: res.mode, options: res.options, chosen: {}, all: false };
+        $('pickSearch').value = '';
+        res.options.forEach(function (o) { if (o.linked) pick.chosen[o.id] = true; });
+        view = 'picker';
+        render();
+      })
+      .withFailureHandler(function (err) { $('link').disabled = false; note(err.message || String(err), true); })
+      .reviewCandidates(it.id);
+  });
+
+  function renderPicker() {
+    const it = queue[index];
+    $('picker').style.display = 'block';
+    const single = pick.mode === 'in';
+    $('pickTitle').textContent = single ? 'Which expense is this for?' : 'Which payments or refunds are for this?';
+    $('pickSub').textContent = it.desc + ' · ' + money(it.amount) + ' · ' + it.date.replace(/^\w+, /, '');
+    const box = $('pickRows');
+    box.innerHTML = '';
+    const term = $('pickSearch').value.trim().toLowerCase();
+    const likely = pick.options.filter(function (o) { return o.near; });
+    // With nothing likely, or while searching, everything is on offer.
+    const showAll = pick.all || term !== '' || !likely.length;
+    const shown = (showAll ? pick.options : likely).filter(function (o) {
+      if (!term) return true;
+      return (o.desc + ' ' + o.category + ' ' + o.amount.toFixed(2) + ' ' + o.date).toLowerCase().indexOf(term) >= 0;
+    }).slice(0, 150);
+    const hidden = pick.options.length - likely.length;
+    $('pickMore').style.display = (!showAll && hidden > 0) ? 'inline' : 'none';
+    $('pickMore').textContent = 'Not here? Show all ' + pick.options.length + (single ? ' expenses' : ' payments');
+    if (!shown.length) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = term ? 'Nothing matches that search.' : (single ? 'No expenses found.' : 'No incoming payments found.');
+      box.appendChild(e);
+    }
+    shown.forEach(function (o) {
+      const row = document.createElement('label');
+      row.className = 'row pick';
+      const input = document.createElement('input');
+      input.type = single ? 'radio' : 'checkbox';
+      input.name = 'pick';
+      input.checked = !!pick.chosen[o.id];
+      input.addEventListener('change', function () {
+        if (single) pick.chosen = {};
+        if (input.checked) pick.chosen[o.id] = true; else delete pick.chosen[o.id];
+        sum();
+      });
+      const mid = document.createElement('div'); mid.style.minWidth = '0';
+      const d = document.createElement('div'); d.className = 'd'; d.textContent = o.desc;
+      if (o.suggested) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'likely'; d.appendChild(t); }
+      const s = document.createElement('div'); s.className = 's'; s.textContent = o.date + ' · ' + o.category;
+      mid.appendChild(d); mid.appendChild(s);
+      const a = document.createElement('div'); a.className = 'a'; a.textContent = money(o.amount);
+      row.appendChild(input); row.appendChild(mid); row.appendChild(a);
+      box.appendChild(row);
+    });
+    sum();
+  }
+
+  function sum() {
+    const it = queue[index];
+    const chosen = pick.options.filter(function (o) { return pick.chosen[o.id]; });
+    $('pickLink').disabled = !chosen.length;
+    const el = $('pickSum');
+    if (!chosen.length) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    if (pick.mode === 'in') {
+      el.textContent = chosen[0].desc + ' was ' + money(chosen[0].amount) + '. After this payment your share is ' +
+        money(chosen[0].amount - Math.abs(it.amount)) + ' or less.';
+    } else {
+      const total = chosen.reduce(function (t, o) { return t + o.amount; }, 0);
+      el.textContent = chosen.length + (chosen.length === 1 ? ' payment' : ' payments') + ' totaling ' + money(total) +
+        '. Your share: ' + money(it.amount - total) + '.';
+    }
+  }
+
+  $('pickCancel').addEventListener('click', function () { pick = null; view = 'card'; render(); });
+  $('pickMore').addEventListener('click', function () { pick.all = true; renderPicker(); });
+  $('pickSearch').addEventListener('input', function () { renderPicker(); });
+  $('pickLink').addEventListener('click', function () {
+    const it = queue[index];
+    const ids = Object.keys(pick.chosen);
+    const action = pick.mode === 'in'
+      ? { expenseId: ids[0], repaymentIds: [it.id] }
+      : { expenseId: it.id, repaymentIds: ids };
+    $('pickLink').disabled = true;
+    touched[it.month] = true;
+    busy(1);
+    google.script.run
+      .withSuccessHandler(function (res) {
+        (res.months || []).forEach(function (k) { touched[k] = true; });
+        busy(-1);
+        pick = null;
+        flush();
+        // Linked payments leave the queue, so it is read again, staying on this card if it is still waiting.
+        const stay = action.expenseId === it.id ? it.id : null;
+        load(stay || (left().filter(function (x) { return x.id !== it.id; })[0] || {}).id || '__next');
+        setTimeout(function () { note(res.note, false); }, 50);
+      })
+      .withFailureHandler(function (err) { $('pickLink').disabled = false; fail(err); })
+      .reviewLink(action);
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || view !== 'card' || $('card').style.display === 'none') return;
+    if (document.activeElement && document.activeElement.tagName === 'BUTTON' && document.activeElement.id !== 'approve') return;
+    e.preventDefault();
+    approve();
+  });
+
+  $('scopeMonth').addEventListener('click', function () { setScope('month'); });
+  $('scopeAll').addEventListener('click', function () { setScope('all'); });
+  function setScope(next) {
+    if (scope === next) return;
+    scope = next;
+    $('scopeMonth').className = next === 'month' ? 'on' : '';
+    $('scopeAll').className = next === 'all' ? 'on' : '';
+    flush();
+    load();
+  }
+
+  // Best effort when the sidebar is closed part way through.
+  window.addEventListener('pagehide', flush);
+
+  load();
+</script>
+</body>
+</html>
