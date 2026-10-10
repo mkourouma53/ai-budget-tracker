@@ -8,6 +8,8 @@ function onOpen() {
   // Until Setup has run there is nothing else that can work.
   if (!SpreadsheetApp.getActive().getSheetByName(TABS.SETTINGS)) {
     menu.addItem('Run Setup', 'runSetup').addToUi();
+    // A fresh copy of the template is an empty sheet, so say what to do next.
+    SpreadsheetApp.getActive().toast('Choose Finance > Run Setup in the menu bar to build the workbook.', 'Budget Tracker', 30);
     return;
   }
   const exists = function (item) { return typeof globalThis[item[1]] === 'function'; };
