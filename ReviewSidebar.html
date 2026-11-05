@@ -63,7 +63,8 @@
   </div>
   <div class="progress">
     <span id="count"></span>
-    <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button></span>
+    <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button>
+      <button class="link" id="toggleReviewed" style="margin-left:8px">Show reviewed</button></span>
   </div>
 
   <div id="loading" class="empty">Loading…</div>
@@ -149,6 +150,7 @@
   }, 6000);
 
   let scope = BOOT.month ? 'month' : 'all';
+  let includeReviewed = false;   // also list transactions already reviewed, so they can be changed
   let queue = [];           // each item gains .done once acted on
   let categories = [];
   let income = [];
@@ -174,7 +176,9 @@
     el.className = 'note' + (isError ? ' err' : '');
     el.style.display = 'block';
   }
-  function left() { return queue.filter(function (it) { return !it.done; }); }
+  // Waiting: not reviewed yet and not acted on here. Open: anything not acted on here, reviewed or not.
+  function left() { return queue.filter(function (it) { return !it.done && !it.reviewed; }); }
+  function open() { return queue.filter(function (it) { return !it.done; }); }
   function busy(delta) {
     pending += delta;
     $('saving').textContent = pending > 0 ? 'Saving…' : '';
@@ -201,12 +205,12 @@
         index = 0;
         if (keepId) queue.forEach(function (it, i) { if (it.id === keepId) index = i; });
         $('loading').style.display = 'none';
-        // A long queue opens as a list so any transaction can be picked directly.
-        view = (!keepId && queue.length > 8) ? 'list' : 'card';
+        // A long queue, or one with reviewed rows in it, opens as a list so any transaction can be picked directly.
+        view = (!keepId && (queue.length > 8 || includeReviewed)) ? 'list' : 'card';
         render();
       })
       .withFailureHandler(function (err) { $('loading').style.display = 'none'; note(err.message || String(err), true); })
-      .reviewGetQueue(scope === 'month' ? BOOT.month : null);
+      .reviewGetQueue(scope === 'month' ? BOOT.month : null, includeReviewed);
   }
 
   /** Moves to the next item still waiting, wrapping around. */
@@ -219,11 +223,14 @@
 
   function render() {
     const waiting = left();
+    const remaining = open();
     ['card', 'list', 'picker', 'done'].forEach(function (id) { $(id).style.display = 'none'; });
-    $('count').textContent = waiting.length ? waiting.length + ' to review' : '';
-    $('toggleView').textContent = !waiting.length || view === 'picker' ? '' : (view === 'list' ? 'One at a time' : 'Show list');
+    $('count').textContent = waiting.length ? waiting.length + ' to review' : (includeReviewed ? 'Nothing waiting' : '');
+    $('toggleView').textContent = !remaining.length || view === 'picker' ? '' : (view === 'list' ? 'One at a time' : 'Show list');
+    $('toggleReviewed').textContent = includeReviewed ? 'Hide reviewed' : 'Show reviewed';
+    $('toggleReviewed').style.display = view === 'picker' ? 'none' : 'inline';
     $('approveAll').style.display = (waiting.length > 1 && view !== 'picker') ? 'block' : 'none';
-    if (!waiting.length) {
+    if (!remaining.length) {
       $('done').style.display = 'block';
       $('doneText').textContent = queue.length ? 'You reviewed everything in this queue.' : 'Nothing is waiting for review.';
       if (pending === 0) flush();
@@ -246,7 +253,8 @@
       const mid = document.createElement('div'); mid.style.minWidth = '0';
       const d = document.createElement('div'); d.className = 'd'; d.textContent = it.desc;
       const s = document.createElement('div'); s.className = 's';
-      s.textContent = it.date.replace(/^\w+, /, '').replace(/, \d{4}$/, '') + ' · ' + it.category + (it.done ? ' · done' : '');
+      s.textContent = it.date.replace(/^\w+, /, '').replace(/, \d{4}$/, '') + ' · ' + it.category +
+        (it.done ? ' · done' : (it.reviewed ? ' · reviewed' : ''));
       mid.appendChild(d); mid.appendChild(s);
       const a = document.createElement('div'); a.className = 'a' + (it.amount < 0 ? ' neg' : ''); a.textContent = money(it.amount);
       row.appendChild(n); row.appendChild(mid); row.appendChild(a);
@@ -258,7 +266,7 @@
   function renderCard() {
     const it = queue[index];
     $('card').style.display = 'block';
-    $('date').textContent = '#' + (index + 1) + ' · ' + it.date;
+    $('date').textContent = '#' + (index + 1) + ' · ' + it.date + (it.reviewed ? ' · already reviewed' : '');
     $('desc').textContent = it.desc;
     $('amount').textContent = money(it.amount);
     $('amount').className = 'amount' + (it.amount < 0 ? ' neg' : '');
@@ -353,9 +361,9 @@
     if (chosen !== it.category) {
       send({ id: it.id, type: 'category', category: chosen, always: $('always').checked }, it);
       it.category = chosen;
-    } else {
+    } else if (!it.reviewed) {
       send({ id: it.id, type: 'approve' }, it);
-    }
+    }   // an already reviewed row left as it was needs nothing saved
     it.done = true;
     advance();
     render();
@@ -394,6 +402,11 @@
     render();
   });
   $('toggleView').addEventListener('click', function () { view = view === 'list' ? 'card' : 'list'; render(); });
+  $('toggleReviewed').addEventListener('click', function () {
+    includeReviewed = !includeReviewed;
+    flush();
+    load();
+  });
 
   $('approveAll').addEventListener('click', function () {
     const rest = left();
@@ -426,9 +439,9 @@
     google.script.run
       .withSuccessHandler(function (res) {
         $('link').disabled = false;
-        pick = { mode: res.mode, options: res.options, chosen: {}, all: false };
+        pick = { mode: res.mode, options: res.options, chosen: {}, all: false, had: 0 };
         $('pickSearch').value = '';
-        res.options.forEach(function (o) { if (o.linked) pick.chosen[o.id] = true; });
+        res.options.forEach(function (o) { if (o.linked) { pick.chosen[o.id] = true; pick.had++; } });
         view = 'picker';
         render();
       })
@@ -475,7 +488,7 @@
       });
       const mid = document.createElement('div'); mid.style.minWidth = '0';
       const d = document.createElement('div'); d.className = 'd'; d.textContent = o.desc;
-      if (o.suggested) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'likely'; d.appendChild(t); }
+      if (o.suggested) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = o.merchant ? 'same merchant' : 'likely'; d.appendChild(t); }
       const s = document.createElement('div'); s.className = 's'; s.textContent = o.date + ' · ' + o.category;
       mid.appendChild(d); mid.appendChild(s);
       const a = document.createElement('div'); a.className = 'a'; a.textContent = money(o.amount);
@@ -488,7 +501,9 @@
   function sum() {
     const it = queue[index];
     const chosen = pick.options.filter(function (o) { return pick.chosen[o.id]; });
-    $('pickLink').disabled = !chosen.length;
+    // From an expense that already had links, unticking all of them is a valid answer: it unlinks them.
+    $('pickLink').disabled = !chosen.length && !(pick.mode === 'out' && pick.had);
+    $('pickLink').textContent = chosen.length ? 'Link' : 'Unlink all';
     const el = $('pickSum');
     if (!chosen.length) { el.style.display = 'none'; return; }
     el.style.display = 'block';
@@ -510,7 +525,7 @@
     const ids = Object.keys(pick.chosen);
     const action = pick.mode === 'in'
       ? { expenseId: ids[0], repaymentIds: [it.id] }
-      : { expenseId: it.id, repaymentIds: ids };
+      : { expenseId: it.id, repaymentIds: ids, replace: true };
     $('pickLink').disabled = true;
     touched[it.month] = true;
     busy(1);

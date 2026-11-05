@@ -95,6 +95,8 @@ function readTx_() {
 /** Writes every transaction back in one pass, newest first. */
 function writeTx_(tx) {
   const sh = tx.sh;
+  // Linked repayments and refunds follow their expense, whatever changed it.
+  tx.touched = syncLinkedCategories_(tx);
   const rows = tx.rows.slice();
   const time = function (r) {
     const d = r[TX.DATE - 1];
@@ -149,6 +151,35 @@ function newTxRow_(fields) {
 function newTxId_(source) {
   const prefix = { Manual: 'man', Statement: 'stm', 'Pay Stub': 'pay' }[source] || 'gen';
   return prefix + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 16);
+}
+
+/**
+ * A repayment or refund linked to an expense always has that expense's
+ * category, so changing the expense's category carries them along, and no
+ * rule can pull them away from it. Pay stub rows are linked to a paycheck but
+ * keep their own categories. Mutates `tx`.
+ * @return {Object} month keys of rows that changed
+ */
+function syncLinkedCategories_(tx) {
+  const byId = txById_(tx);
+  const touched = {};
+  let typeOf = null;
+  tx.rows.forEach(function (r) {
+    const link = String(r[TX.LINKED - 1]);
+    if (!link || r[TX.SOURCE - 1] === 'Pay Stub') return;
+    const parent = byId[link];
+    if (!parent || parent === r) return;
+    const category = String(parent[TX.CATEGORY - 1]);
+    if (!category || String(r[TX.CATEGORY - 1]) === category) return;
+    typeOf = typeOf || categoryTypes_();
+    setCategory_(r, category, typeOf);
+    // Money coming back always lowers the expense, so it stays negative.
+    if (typeOf[category] !== 'Income' && Number(r[TX.AMOUNT - 1]) > 0) r[TX.AMOUNT - 1] = -Number(r[TX.AMOUNT - 1]);
+    r[TX.CAT_SOURCE - 1] = 'Edited';
+    const d = r[TX.DATE - 1];
+    if (d instanceof Date) touched[monthKey_(d)] = true;
+  });
+  return touched;
 }
 
 /** Category name -> type, for every category on Settings. */

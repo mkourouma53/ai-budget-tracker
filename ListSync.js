@@ -264,11 +264,8 @@ function transactionsEdited_(ss, sh, e) {
       });
       if (chosen.length) {
         const lesson = learnFromEdits_(tx, chosen, 'Edit');
-        const moved = Object.keys(lesson.months);
-        if (moved.length) {
-          writeTx_(tx);
-          moved.forEach(function (k) { months[k] = true; });
-        }
+        Object.keys(lesson.months).forEach(function (k) { months[k] = true; });
+        writeTx_(tx);
         if (lesson.note) ss.toast(lesson.note, 'Finance', 6);
       }
     }

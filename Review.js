@@ -22,8 +22,9 @@ function openReview() {
 /**
  * The review queue, oldest first.
  * @param {string|null} month "2026-07", or null for every month
+ * @param {boolean=} includeReviewed also list transactions already reviewed, so they can be changed
  */
-function reviewGetQueue(month) {
+function reviewGetQueue(month, includeReviewed) {
   requireEditor_();
   const tx = readTx_();
   const typeOf = {};
@@ -52,7 +53,9 @@ function reviewGetQueue(month) {
   tx.rows.forEach(function (r) {
     const d = r[TX.DATE - 1];
     if (!(d instanceof Date)) return;
-    if (r[TX.STATUS - 1] === STATUS.HIDDEN || r[TX.REVIEWED - 1] === true) return;
+    if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
+    const reviewed = r[TX.REVIEWED - 1] === true;
+    if (reviewed && !includeReviewed) return;
     if (typeOf[r[TX.CATEGORY - 1]] === 'Transfer') return;
     const key = monthKey_(d);
     if (month && key !== month) return;
@@ -61,6 +64,7 @@ function reviewGetQueue(month) {
     const type = typeOf[r[TX.CATEGORY - 1]];
     const id = String(r[TX.ID - 1]);
     items.push({
+      reviewed: reviewed,
       // 'in': money that came in and is not income, so it may be a friend paying the owner back.
       // 'out': an expense friends may have repaid.
       kind: (r[TX.CATEGORY - 1] === REPAYMENT_CATEGORY || (type !== 'Income' && amount < 0)) ? 'in'
@@ -79,7 +83,11 @@ function reviewGetQueue(month) {
       others: mkey ? sameMerchant[mkey] - 1 : 0
     });
   });
-  items.sort(function (a, b) { return a.time - b.time; });
+  // Waiting rows first, oldest first; already reviewed ones after them, newest first.
+  items.sort(function (a, b) {
+    if (a.reviewed !== b.reviewed) return a.reviewed ? 1 : -1;
+    return a.reviewed ? b.time - a.time : a.time - b.time;
+  });
   return { items: items, categories: categories, income: income, transfer: TRANSFER_CATEGORY };
 }
 
@@ -120,6 +128,8 @@ function reviewAct(a) {
       throw new Error('Unknown review action.');
     }
     writeTx_(tx);
+    // Rows that followed a linked expense may sit in other months.
+    Object.keys(tx.touched || {}).forEach(function (k) { months[k] = true; });
     return { note: note, months: Object.keys(months) };
   });
 }

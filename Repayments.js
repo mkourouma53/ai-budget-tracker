@@ -47,6 +47,21 @@ function reviewCandidates(id) {
   const mode = (type === 'Expenses' && amount > 0 && !isRepayment) ? 'out' : 'in';
   const paid = Math.abs(amount);
   const out = [];
+  // A refund comes back from the merchant that was paid, so the same merchant
+  // outranks everything else. Person to person payments (Zelle, Venmo...) name
+  // the friend, not the merchant, so for those the usual scoring applies.
+  const words = repaymentWords_(options);
+  const keyOf = function (r) { return String(r[TX.MKEY - 1] || merchantKey_(r[TX.DESC - 1])); };
+  const myKey = keyOf(row);
+  const myP2P = isPersonToPerson_(row[TX.DESC - 1], words);
+  const sameMerchant = function (r) {
+    if (myP2P || !myKey || isPersonToPerson_(r[TX.DESC - 1], words)) return false;
+    const key = keyOf(r);
+    if (!key) return false;
+    if (key === myKey) return true;
+    const a = key.split(' ')[0];
+    return a.length >= 4 && a === myKey.split(' ')[0];
+  };
 
   tx.rows.forEach(function (r) {
     const d = r[TX.DATE - 1];
@@ -78,7 +93,10 @@ function reviewCandidates(id) {
       const parts = paid / Math.abs(a);
       if (parts >= 1.9 && parts <= 8.1 && Math.abs(parts - Math.round(parts)) < 0.02) score += 0.7;
     }
+    const merchant = sameMerchant(r);
+    if (merchant) { score += 3; near = true; }
     out.push({
+      merchant: merchant,
       id: String(r[TX.ID - 1]),
       date: Utilities.formatDate(d, tz, 'MMM d'),
       desc: String(r[TX.DESC - 1]),
@@ -97,7 +115,7 @@ function reviewCandidates(id) {
   });
   const list = out.slice(0, 500);
   list.forEach(function (o, i) {
-    o.suggested = o.near && (mode === 'in' ? (i === 0 && o.score >= 1.5) : o.score >= 1.5);
+    o.suggested = o.merchant || (o.near && (mode === 'in' ? (i === 0 && o.score >= 1.5) : o.score >= 1.5));
     delete o.score;
     delete o.away;
   });
@@ -124,6 +142,22 @@ function reviewLink(a) {
     };
     let total = 0;
     let count = 0;
+    let unlinked = 0;
+    // From the expense's card the picked list is the whole answer: anything
+    // linked before and not picked now goes back to Repayment, unreviewed.
+    if (a.replace) {
+      const keep = {};
+      (a.repaymentIds || []).forEach(function (id) { keep[String(id)] = true; });
+      tx.rows.forEach(function (r) {
+        if (String(r[TX.LINKED - 1]) !== String(expense[TX.ID - 1]) || keep[String(r[TX.ID - 1])] || r[TX.SOURCE - 1] === 'Pay Stub') return;
+        r[TX.LINKED - 1] = '';
+        setCategory_(r, REPAYMENT_CATEGORY, typeOf);
+        r[TX.CAT_SOURCE - 1] = 'Default';
+        r[TX.REVIEWED - 1] = false;
+        unlinked++;
+        mark(r);
+      });
+    }
     (a.repaymentIds || []).forEach(function (id) {
       const r = byId[String(id)];
       if (!r || r === expense) return;
@@ -137,13 +171,14 @@ function reviewLink(a) {
       count++;
       mark(r);
     });
-    if (!count) throw new Error('Pick at least one payment to link.');
+    if (!count && !unlinked) throw new Error('Pick at least one payment to link.');
     mark(expense);
     writeTx_(tx);
+    Object.keys(tx.touched || {}).forEach(function (k) { months[k] = true; });
     const share = (Number(expense[TX.AMOUNT - 1]) || 0) - repaidTotal_(tx, String(expense[TX.ID - 1]));
     return {
-      note: count + (count === 1 ? ' payment' : ' payments') + ' totaling ' + money_(total) + ' linked to ' +
-        expense[TX.DESC - 1] + '. Your share is now ' + money_(share) + '.',
+      note: (count ? count + (count === 1 ? ' payment' : ' payments') + ' totaling ' + money_(total) + ' linked to ' +
+        expense[TX.DESC - 1] + '. ' : '') + (unlinked ? unlinked + ' unlinked. ' : '') + 'Your share is now ' + money_(share) + '.',
       months: Object.keys(months)
     };
   });

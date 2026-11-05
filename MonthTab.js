@@ -728,6 +728,11 @@ function refreshMonthList_(sh, meta, tx, typeOf, theme) {
 /** Refreshes the list on every month tab whose month is in `keys`, or on all of them when keys is null. */
 function refreshMonthLists_(keys, tx) {
   const ss = SpreadsheetApp.getActive();
+  // Months whose rows moved only because a linked expense changed category.
+  if (keys && tx && tx.touched) {
+    keys = Object.assign({}, keys);
+    Object.keys(tx.touched).forEach(function (k) { keys[k] = true; });
+  }
   const tabs = monthTabs_(ss).filter(function (m) { return !keys || keys[m.meta.month]; });
   if (!tabs.length) return 0;
   tx = tx || readTx_();
