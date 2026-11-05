@@ -47,7 +47,7 @@ The sample data behind these images is in [`demo/sample-statement.csv`](demo/sam
 - **Review queue.** New transactions wait in a sidebar to be approved, recategorized or hidden.
 - **Shared costs.** Repayments from friends and refunds can be linked to the expense they offset, so a category shows the owner's real share.
 - **Income and taxes.** Pay stubs turn a net deposit into gross pay with withholding. Untaxed income produces an estimated tax set-aside.
-- **AI assistant (optional).** Answers questions using the workbook's own figures and proposes changes that are applied only on confirmation.
+- **AI assistant (optional).** Answers questions about transactions, budgets, rules, settings, bank connections and how the workbook works, using the workbook's own figures. It proposes changes that are applied only on confirmation.
 - **Themes.** Twenty-six color presets, plus per-color and font settings that restyle every tab, chart and sidebar.
 
 ## How it works
@@ -162,7 +162,7 @@ Default budgets fill in new months. A budget typed on a month tab belongs to tha
 - **Keep the spreadsheet private.** Anyone with edit access can open the bound script and read Script Properties.
 - **The web app is public by necessity.** Plaid must be able to reach it. The bank connection page only loads with a one-time code that expires after ten minutes, and without one the endpoint returns plain text. A webhook can only trigger a sync of a bank that is already connected; Apps Script cannot verify Plaid's signature, so webhooks are treated as hints.
 - **Sidebar functions cannot be called through the web app.** They check that they are running inside the spreadsheet.
-- **AI calls are minimal.** Chat and category suggestions send dates, descriptions, amounts, categories and account last-four digits. Pay stubs and PDF statements are sent whole, and the dialog asks first. Each call is logged with token counts only.
+- **What the AI can read.** The assistant looks things up through tools and sees what the owner sees on the sheet: transactions with their account names, rules, settings, bank connection status and the log. It never receives API keys, bank access tokens or the web app URL. Category suggestions send only dates, descriptions, amounts and account last-four digits. Pay stubs and PDF statements are sent whole, and the dialog asks first. Each call is logged with token counts only.
 - **Scopes are narrow.** Spreadsheets, external requests, container UI and triggers. There is no Drive scope.
 
 Never commit `.clasp.json`, API keys, web app URLs or exported data.

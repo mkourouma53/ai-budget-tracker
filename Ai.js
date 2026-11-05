@@ -3,8 +3,10 @@
  * the assistant's tools and tool loop, category suggestions, and reading pay
  * stubs and PDF statements.
  *
- * The key lives in Script Properties. Calls send only what the task needs:
- * dates, descriptions, amounts, categories and account last four digits.
+ * The key lives in Script Properties. The assistant can read everything the
+ * owner sees on the sheet: transactions with their account names, rules,
+ * settings, bank connection status and the log. Keys, bank access tokens and
+ * the web app URL are never read by any tool.
  * Uploaded pay stubs and PDFs are sent whole, and the dialogs say so first.
  * Each call is logged with its feature name and token counts, never content.
  */
@@ -223,9 +225,26 @@ function assistantSystem_(ctx, month) {
     'You cannot change anything yourself. When a change would help (recategorizing transactions, adding a rule, linking a repayment or refund to its expense, changing a budget, hiding a duplicate), call propose_action. Before proposing, look the transactions up in this turn so the proposal matches their current category and state.' + ' ' +
     ' The owner sees each proposal as a card with Apply and Dismiss, and nothing is written unless they press Apply, so describe proposals as suggestions.',
     '',
-    'Write for someone reading a narrow sidebar: plain language, short paragraphs, dollar amounts with two decimals, no tables and no headings. Lead with the answer. Tax figures are simple estimates from the set aside percentages, not tax advice; say so when you give one.'
+    'Be concise. Answer the question directly and include only what is needed to support the answer. Skip general background, caveats and advice unless asked or unless they change the answer. If data is missing, say so once and say where to check. Give more detail only when the question needs it, such as a breakdown or an explanation of how something works.',
+    'Write for a narrow sidebar: plain language, dollar amounts with two decimals, no tables and no headings. Tax figures are simple estimates from the set aside percentages, not tax advice; say so briefly when you give one.',
+    '',
+    'You can look up rules, settings, bank connections and the log with your tools, and you can explain how the workbook works from this guide:',
+    WORKBOOK_GUIDE
   ].join('\n');
 }
+
+/** How the workbook works, so the assistant can explain any menu item or button. */
+const WORKBOOK_GUIDE = [
+  '- Tabs: Transactions is the master record of every transaction; every table and chart is a formula over it. Each month tab has income, taxes, investments, savings and expenses tables with budgets, charts, and an editable transaction list whose edits write back to Transactions. Year Overview sums the months. Rules holds categorization rules. Settings holds categories, theme and options.',
+  '- Finance > New Month: builds the tab for a month. Review: opens the review sidebar. Sync Now: pulls new transactions from every connected bank now. Import Statement: loads CSV, OFX, QFX or PDF statements, skipping rows already present. Upload Pay Stub: turns a net paycheck into gross pay, taxes and deductions. Ask AI: this assistant.',
+  '- Finance > Banks: Connect Bank links a bank through Plaid. Connection Status shows each bank\'s state and last sync. Fix Connection reopens the bank login when a bank needs it (for example after a password change, new card, or a bank merger). Disconnect Bank stops syncing a bank; its transactions stay.',
+  '- Finance > Setup: API Keys stores the Plaid and Anthropic keys and the web app URL. Update Webhooks points every bank at the current web app URL. Repair Workbook rebuilds tabs, dropdowns and charts without touching transactions or budgets. View Log shows the log tab.',
+  '- Syncing: Plaid notifies the workbook through a webhook when a bank has new transactions; a timer on Settings (Sync Every) is a backup. Banks report new transactions a few times a day, so they can arrive hours or days after the purchase, and pending ones are replaced when they post.',
+  '- Categorizing: a rule first (merchant rules, then keyword rules), then transfer detection, then repayment detection for person to person apps, then the bank\'s category, then an AI suggestion. Changing a category on a transaction saves a merchant rule and applies it to past and future rows.',
+  '- Review: new transactions wait unreviewed (highlighted) until approved. Hide removes a row from every total without deleting it. Repayments and refunds are linked to the expense they offset and take its category; they stay in step if the expense\'s category changes.',
+  '- Duplicates: a row from both a statement and a bank sync is merged automatically when the account last four, amount and date (within two days) match.',
+  '- Taxes: income marked Before Tax on Settings gets an estimated set aside at its percentage, shown on month tabs and the Year Overview.'
+].join('\n');
 
 const ASSISTANT_TOOLS = [
   {
@@ -246,7 +265,7 @@ const ASSISTANT_TOOLS = [
         start_date: { type: 'string', description: 'First day to include, YYYY-MM-DD' },
         end_date: { type: 'string', description: 'Last day to include, YYYY-MM-DD' },
         category: { type: 'string', description: 'Exact category name' },
-        text: { type: 'string', description: 'Words to look for in the description, case insensitive' },
+        text: { type: 'string', description: 'Words to look for in the description, account name, bank name or notes, case insensitive' },
         min_amount: { type: 'number' },
         max_amount: { type: 'number' },
         status: { type: 'string', enum: ['Visible', 'Hidden', 'Any'], description: 'Defaults to Visible' },
@@ -290,6 +309,32 @@ const ASSISTANT_TOOLS = [
     }
   },
   {
+    name: 'get_rules',
+    description: 'Every rule on the Rules tab: what it matches, how (Merchant is the exact merchant, Contains is whole words), the category it sets, whether it also hides, how often it has been used, and whether it is active. Use it to explain why a transaction got its category or before proposing a rule.',
+    input_schema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'get_settings',
+    description: 'The Settings tab: every category with its type, default budget, tax status, set aside percent, shareable and active flags, plus every option with its value and meaning.',
+    input_schema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'get_bank_connections',
+    description: 'Each connected bank: its name, state (OK, importing history, or the error that needs fixing), last sync time, and the accounts it provides. Use it for any question about connections, missing or late transactions, or which bank an account belongs to.',
+    input_schema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'get_log',
+    description: 'Recent log entries, newest first: syncs with counts, imports, repairs, errors and AI calls. Use it to explain when something happened or why something failed.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Only entries containing these words, case insensitive' },
+        limit: { type: 'integer', description: 'Entries to return, at most 200. Defaults to 40' }
+      }
+    }
+  },
+  {
     name: 'propose_action',
     description: 'Suggests one change for the owner to approve. It is shown as a card with Apply and Dismiss and is NOT applied by this call. Fill in only the fields its type needs. recategorize: transaction_ids and category. create_rule: match, match_type and category. link_repayment: expense_id and repayment_ids (also right for a refund that belongs to one purchase). change_budget: month, category and amount. hide: transaction_ids; hiding removes them from every total without deleting them, which is the way to deal with a duplicate. When two rows look like one purchase counted twice, propose hiding only the extra one and say which you are keeping.',
     input_schema: {
@@ -318,7 +363,14 @@ function aiToolContext_() {
   const typeOf = {};
   const byName = {};
   cats.forEach(function (k) { typeOf[k.name] = k.type; byName[k.name] = k; });
-  return { ss: ss, tx: readTx_(), cats: cats, typeOf: typeOf, byName: byName };
+  // Which bank each account name belongs to, from what each bank last reported.
+  const bankOf = {};
+  try {
+    listItems_().forEach(function (it) {
+      (it.accounts || []).forEach(function (a) { bankOf[a] = it.name; });
+    });
+  } catch (err) { /* nothing connected */ }
+  return { ss: ss, tx: readTx_(), cats: cats, typeOf: typeOf, byName: byName, bankOf: bankOf };
 }
 
 function ymd_(d) {
@@ -341,6 +393,10 @@ function runAssistantTool_(ctx, name, input, proposals) {
   if (name === 'get_recurring') return { recurring: recurring_(ctx) };
   if (name === 'forecast_month') return toolForecast_(ctx, String(input.month));
   if (name === 'get_tax_status') return toolTax_(ctx, Number(input.year) || new Date().getFullYear());
+  if (name === 'get_rules') return toolRules_();
+  if (name === 'get_settings') return toolSettings_(ctx);
+  if (name === 'get_bank_connections') return toolBanks_();
+  if (name === 'get_log') return toolLog_(ctx, input);
   if (name === 'propose_action') {
     proposals.push(checkProposal_(ctx, input));
     return { shown: true, note: 'Shown to the owner as a card. Not applied unless they press Apply.' };
@@ -398,7 +454,11 @@ function toolQuery_(ctx, q) {
     if (start && d < start) return false;
     if (end && d > end) return false;
     if (q.category && r[TX.CATEGORY - 1] !== q.category) return false;
-    if (text && String(r[TX.DESC - 1]).toLowerCase().indexOf(text) < 0) return false;
+    if (text) {
+      const account = String(r[TX.ACCOUNT - 1]);
+      const hay = (r[TX.DESC - 1] + ' ' + account + ' ' + (ctx.bankOf[account] || '') + ' ' + r[TX.NOTES - 1]).toLowerCase();
+      if (hay.indexOf(text) < 0) return false;
+    }
     const a = Number(r[TX.AMOUNT - 1]) || 0;
     if (q.min_amount !== undefined && a < q.min_amount) return false;
     if (q.max_amount !== undefined && a > q.max_amount) return false;
@@ -417,7 +477,10 @@ function toolQuery_(ctx, q) {
         amount: Number(r[TX.AMOUNT - 1]) || 0,
         category: String(r[TX.CATEGORY - 1]),
         type: ctx.typeOf[r[TX.CATEGORY - 1]] || '',
-        account_last4: (/(\d{4})$/.exec(String(r[TX.ACCOUNT - 1])) || [])[1] || '',
+        account: String(r[TX.ACCOUNT - 1]),
+        bank: ctx.bankOf[String(r[TX.ACCOUNT - 1])] || undefined,
+        source: String(r[TX.SOURCE - 1]),
+        notes: String(r[TX.NOTES - 1]) || undefined,
         reviewed: r[TX.REVIEWED - 1] === true,
         linked_to: String(r[TX.LINKED - 1]) || undefined
       };
@@ -824,4 +887,78 @@ function importReadPdf(file) {
   return (res.transactions || []).map(function (t) {
     return { date: String(t.date), desc: String(t.description), amount: Number(t.amount) };
   });
+}
+
+function toolRules_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TABS.RULES);
+  if (!sh || sh.getLastRow() < 2) return { rules: [] };
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const rules = [];
+  sh.getRange(2, 1, sh.getLastRow() - 1, RULE_HEADERS.length).getValues().forEach(function (r) {
+    if (!String(r[RULE.MATCH - 1]).trim()) return;
+    const last = r[RULE.LAST_USED - 1];
+    rules.push({
+      match: String(r[RULE.MATCH - 1]),
+      match_type: String(r[RULE.MATCH_TYPE - 1]),
+      category: String(r[RULE.CATEGORY - 1]),
+      also_hide: r[RULE.ALSO_HIDE - 1] === true,
+      created_by: String(r[RULE.CREATED_BY - 1]),
+      times_used: Number(r[RULE.TIMES_USED - 1]) || 0,
+      last_used: last instanceof Date ? Utilities.formatDate(last, tz, 'yyyy-MM-dd') : undefined,
+      active: r[RULE.ACTIVE - 1] === true
+    });
+  });
+  return { count: rules.length, rules: rules };
+}
+
+function toolSettings_(ctx) {
+  const options = readOptions_();
+  return {
+    categories: ctx.cats.map(function (k) {
+      return { name: k.name, type: k.type, default_budget: k.budget, tax_status: k.taxStatus || undefined,
+        set_aside_percent: k.setAside || undefined, shareable: k.shareable, active: k.active };
+    }),
+    options: DEFAULT_OPTIONS.map(function (o) { return { name: o[0], value: options[o[0]], meaning: o[2] }; })
+  };
+}
+
+/** Bank names, state, last sync and accounts. Tokens and ids are never included. */
+function toolBanks_() {
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const items = listItems_();
+  return {
+    connected: items.length,
+    banks: items.map(function (it) {
+      return {
+        name: it.name,
+        state: it.error ? it.error : (it.historyDone ? 'OK' : 'Importing history'),
+        last_sync: it.lastSync ? Utilities.formatDate(new Date(it.lastSync), tz, 'yyyy-MM-dd h:mm a') : 'never',
+        connected_on: it.connectedAt ? Utilities.formatDate(new Date(it.connectedAt), tz, 'yyyy-MM-dd') : undefined,
+        accounts: it.accounts || 'not known until the next sync'
+      };
+    })
+  };
+}
+
+function toolLog_(ctx, q) {
+  const sh = ctx.ss.getSheetByName(TABS.LOG);
+  if (!sh || sh.getLastRow() < 2) return { entries: [] };
+  const tz = ctx.ss.getSpreadsheetTimeZone();
+  const text = q.text ? String(q.text).toLowerCase() : '';
+  const limit = Math.min(200, Math.max(1, Number(q.limit) || 40));
+  const out = [];
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+  for (let i = 0; i < rows.length && out.length < limit; i++) {
+    const r = rows[i];
+    const line = (r[1] + ' ' + r[2]).toLowerCase();
+    if (text && line.indexOf(text) < 0) continue;
+    out.push({
+      when: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd h:mm a') : String(r[0]),
+      event: String(r[1]),
+      // Belt and braces: nothing that looks like a token or key leaves the sheet.
+      detail: String(r[2]).replace(/\b(access|link|public)-(production|sandbox|development)-[\w-]+/g, '[token]')
+        .replace(/sk-ant-[\w-]+/g, '[key]')
+    });
+  }
+  return { entries: out };
 }

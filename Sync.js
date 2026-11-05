@@ -160,6 +160,12 @@ function syncItem_(itemId, deadline) {
     // Rows that no rule or bank category could place get an AI suggestion, still unreviewed.
     if (ctx.unplaced.length) aiSuggestCategories_(ctx.unplaced, ctx.typeOf);
     if (stats.added || stats.modified || stats.removed) writeTx_(tx);
+    // Account names and last four digits, so the bank behind each row is known.
+    const seen = Object.keys(ctx.accounts).map(function (id) {
+      const a = ctx.accounts[id];
+      return ((a.name || 'Account') + ' ' + (a.mask || '')).trim();
+    });
+    if (seen.length) item.accounts = seen.sort();
     item.cursor = cursor;
     item.lastSync = Date.now();
     item.error = '';
