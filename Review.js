@@ -49,6 +49,7 @@ function reviewGetQueue(month, includeReviewed) {
     repaid[link].count++;
   });
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const locks = dateLocks_();
   const items = [];
   tx.rows.forEach(function (r) {
     const d = r[TX.DATE - 1];
@@ -75,6 +76,10 @@ function reviewGetQueue(month, includeReviewed) {
       time: d.getTime(),
       month: key,
       date: Utilities.formatDate(d, tz, 'EEE, MMM d, yyyy'),
+      iso: ymd_(d),
+      // The date can be changed on bank and statement rows, and then sticks through syncs.
+      dateEditable: datesCanLock_(r) || r[TX.SOURCE - 1] === 'Manual',
+      bankDate: locks[id] ? (locks[id].bank ? Utilities.formatDate(isoToDate_(locks[id].bank), tz, 'MMM d') : 'unknown') : '',
       desc: String(r[TX.DESC - 1]),
       amount: Number(r[TX.AMOUNT - 1]) || 0,
       account: String(r[TX.ACCOUNT - 1]),
@@ -131,6 +136,50 @@ function reviewAct(a) {
     // Rows that followed a linked expense may sit in other months.
     Object.keys(tx.touched || {}).forEach(function (k) { months[k] = true; });
     return { note: note, months: Object.keys(months) };
+  });
+}
+
+/**
+ * Sets a transaction's date. On a bank or statement row the date is kept
+ * through later syncs until "Use bank date" puts the bank's date back.
+ * @param {string} id
+ * @param {string} iso YYYY-MM-DD, or '' to go back to the bank's date
+ */
+function reviewSetDate(id, iso) {
+  requireEditor_();
+  return withLock_(function () {
+    const tx = readTx_();
+    const row = txById_(tx)[String(id)];
+    if (!row) throw new Error('That transaction is no longer on the Transactions tab.');
+    const old = row[TX.DATE - 1];
+    const months = {};
+    if (old instanceof Date) months[monthKey_(old)] = true;
+    let date;
+    let note;
+    if (iso) {
+      date = isoToDate_(iso);
+      if (!date) throw new Error('That is not a valid date.');
+      if (datesCanLock_(row)) lockDate_(String(id), date, old);
+      note = 'Date changed. Syncs will keep it.';
+    } else {
+      const lock = dateLock_(String(id));
+      saveDateLock_(String(id), null);
+      date = lock && lock.bank ? isoToDate_(lock.bank) : old;
+      note = lock && lock.bank ? 'Back to the bank\'s date.' : 'The date will follow the bank again from its next update.';
+    }
+    row[TX.DATE - 1] = date;
+    months[monthKey_(date)] = true;
+    writeTx_(tx);
+    const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+    const lock = dateLock_(String(id));
+    return {
+      note: note,
+      months: Object.keys(months),
+      date: Utilities.formatDate(date, tz, 'EEE, MMM d, yyyy'),
+      iso: ymd_(date),
+      month: monthKey_(date),
+      bankDate: lock ? (lock.bank ? Utilities.formatDate(isoToDate_(lock.bank), tz, 'MMM d') : 'unknown') : ''
+    };
   });
 }
 

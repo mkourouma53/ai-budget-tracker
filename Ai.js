@@ -242,6 +242,7 @@ const WORKBOOK_GUIDE = [
   '- Syncing: Plaid notifies the workbook through a webhook when a bank has new transactions; a timer on Settings (Sync Every) is a backup. Banks report new transactions a few times a day, so they can arrive hours or days after the purchase, and pending ones are replaced when they post.',
   '- Categorizing: a rule first (merchant rules, then keyword rules), then transfer detection, then repayment detection for person to person apps, then the bank\'s category, then an AI suggestion. Changing a category on a transaction saves a merchant rule and applies it to past and future rows.',
   '- Review: new transactions wait unreviewed (highlighted) until approved. Hide removes a row from every total without deleting it. Repayments and refunds are linked to the expense they offset and take its category; they stay in step if the expense\'s category changes.',
+  '- Dates: a date changed by hand on Transactions, a month list or a Review card stays through syncs; Use bank date on the Review card undoes it. Amounts on bank rows cannot be changed.',
   '- Duplicates: a row from both a statement and a bank sync is merged automatically when the account last four, amount and date (within two days) match.',
   '- Taxes: income marked Before Tax on Settings gets an estimated set aside at its percentage, shown on month tabs and the Year Overview.'
 ].join('\n');

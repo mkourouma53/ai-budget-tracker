@@ -106,7 +106,9 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
 
       const oldDate = row[TX.DATE - 1];
       if (!(date instanceof Date) || !(oldDate instanceof Date) || date.getTime() !== oldDate.getTime()) {
-        if (manual && date instanceof Date) {
+        if ((manual || datesCanLock_(row)) && date instanceof Date) {
+          // A bank or statement row keeps this date through later syncs.
+          if (!manual) lockDate_(String(row[TX.ID - 1]), date, oldDate);
           row[TX.DATE - 1] = date;
           months[monthKey_(date)] = true;
           changed++;
@@ -137,7 +139,7 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
     refreshMonthLists_(months, tx);
 
     const notes = [];
-    if (reverted) notes.push('Date and Amount come from the bank and were put back. Only rows you added by hand can change them.');
+    if (reverted) notes.push('Amounts come from the bank and were put back. Only rows you added by hand can change them. Dates can be changed and stay put through syncs.');
     if (hidden) notes.push(hidden + ' hidden. Set Status back to Visible on Transactions to restore.');
     if (learned) notes.push(learned);
     if (notes.length) ss.toast(notes.join(' '), 'Finance', 8);
@@ -237,6 +239,17 @@ function transactionsEdited_(ss, sh, e) {
       }
       tl[at(TX.REVIEWED)] = tl[at(TX.REVIEWED)] === true;
     });
+    // A date typed over a bank or statement row's date sticks through later syncs.
+    if (touches(TX.DATE)) {
+      const single = n === 1 && c1 === c2;
+      head.forEach(function (h, i) {
+        const tl = tail[i];
+        const date = h[TX.DATE - 1];
+        const source = tl[at(TX.SOURCE)];
+        if (!(date instanceof Date) || tl[at(TX.ID)] === '' || (source !== 'Plaid' && source !== 'Statement')) return;
+        lockDate_(String(tl[at(TX.ID)]), date, single ? serialToDate_(e.oldValue) : null);
+      });
+    }
     if (dirty) {
       tailRange.setValues(tail);
       formatTransactionRows_(ss, sh);           // a row typed at the bottom gets its dropdowns, and new blank lines follow

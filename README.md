@@ -54,7 +54,7 @@ The sample data behind these images is in [`demo/sample-statement.csv`](demo/sam
 
 The **Transactions** tab is the single source of truth: one row per transaction from every source. Every table and chart on the month tabs and the Year Overview is a formula over that tab.
 
-Each month tab also shows an editable list of that month's transactions. Edits made there (category, description, hide) are written straight back to Transactions. Hiding a transaction removes it from every total without deleting it.
+Each month tab also shows an editable list of that month's transactions. Edits made there (date, category, description, hide) are written straight back to Transactions. A date changed by hand on a bank row is remembered, so later syncs keep updating the amount and pending state but leave the date alone. Hiding a transaction removes it from every total without deleting it.
 
 New transactions are categorized by the first step that matches:
 
@@ -136,6 +136,7 @@ Choose **Finance > Banks > Connect Bank** and sign in through Plaid Link. Transa
 | Check new transactions | **Review** button on a month tab |
 | Fix a category | The Category dropdown on the month tab's list |
 | Add a cash purchase | The blank lines under the month tab's list |
+| Fix a wrong date | Edit it on Transactions, a month tab's list, or the Review card. The new date stays through bank syncs, and **Use bank date** on the Review card undoes it |
 | Remove a transaction from totals | Tick **Hide**. Set Status back to Visible on Transactions to undo |
 | Link a repayment or refund | The Review card for the payment or for the expense |
 | Import a statement | **Finance > Import Statement** |

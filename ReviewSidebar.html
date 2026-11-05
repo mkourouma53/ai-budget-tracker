@@ -20,6 +20,8 @@
   .amount { font-size: 20px; font-weight: bold; }
   .neg { color: var(--bad); }
   .account { font-size: 12px; color: #555; margin-top: 2px; }
+  .dateEdit { font-size: 12px; color: #555; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .dateEdit input { font: inherit; padding: 3px 4px; border: 1px solid var(--border); border-radius: 4px; }
   .card-body { padding: 10px 12px; }
   label.field { display: block; font-size: 11px; font-weight: bold; color: #666; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
   select { width: 100%; padding: 7px 6px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
@@ -76,6 +78,16 @@
       <div class="desc" id="desc"></div>
       <div class="amount" id="amount"></div>
       <div class="account" id="account"></div>
+      <div class="dateEdit" id="dateRow">
+        <span id="dateInfo"></span>
+        <button class="link" id="dateChange">Change date</button>
+        <button class="link" id="dateBank" style="display:none">Use bank date</button>
+      </div>
+      <div class="dateEdit" id="dateForm" style="display:none">
+        <input type="date" id="dateInput">
+        <button class="link" id="dateSave">Save</button>
+        <button class="link" id="dateCancel">Cancel</button>
+      </div>
     </div>
     <div class="card-body">
       <label class="field" for="category">Category</label>
@@ -271,6 +283,7 @@
     $('amount').textContent = money(it.amount);
     $('amount').className = 'amount' + (it.amount < 0 ? ' neg' : '');
     $('account').textContent = it.account;
+    renderDate(it);
 
     const sel = $('category');
     sel.innerHTML = '';
@@ -324,6 +337,44 @@
     }
     $('approve').focus();
   }
+
+  // ---- Date. On a bank row a changed date sticks through syncs.
+  function renderDate(it) {
+    $('dateForm').style.display = 'none';
+    $('dateRow').style.display = it.dateEditable ? 'flex' : 'none';
+    $('dateInfo').textContent = it.bankDate ? 'Your date · the bank says ' + it.bankDate : '';
+    $('dateBank').style.display = it.bankDate ? 'inline' : 'none';
+  }
+  function saveDate(iso) {
+    const it = queue[index];
+    note('');
+    busy(1);
+    google.script.run
+      .withSuccessHandler(function (res) {
+        it.date = res.date; it.iso = res.iso; it.month = res.month; it.bankDate = res.bankDate;
+        (res.months || []).forEach(function (k) { touched[k] = true; });
+        note(res.note, false);
+        busy(-1);
+        if (pending === 0) flush();
+        if (queue[index] === it && view === 'card') renderCard();
+      })
+      .withFailureHandler(fail)
+      .reviewSetDate(it.id, iso);
+  }
+  $('dateChange').addEventListener('click', function () {
+    $('dateInput').value = queue[index].iso;
+    $('dateRow').style.display = 'none';
+    $('dateForm').style.display = 'flex';
+    $('dateInput').focus();
+  });
+  $('dateCancel').addEventListener('click', function () { renderDate(queue[index]); });
+  $('dateSave').addEventListener('click', function () {
+    const v = $('dateInput').value;
+    if (!v) return;
+    if (v === queue[index].iso) { renderDate(queue[index]); return; }
+    saveDate(v);
+  });
+  $('dateBank').addEventListener('click', function () { saveDate(''); });
 
   $('category').addEventListener('change', function () {
     const changed = $('category').value !== queue[index].category;
@@ -548,6 +599,7 @@
     if (e.key !== 'Enter' || view !== 'card' || $('card').style.display === 'none') return;
     if (document.activeElement && document.activeElement.tagName === 'BUTTON' && document.activeElement.id !== 'approve') return;
     e.preventDefault();
+    if (document.activeElement === $('dateInput')) { $('dateSave').click(); return; }
     approve();
   });
 

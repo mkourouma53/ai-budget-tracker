@@ -113,7 +113,9 @@ function syncItem_(itemId, deadline) {
       used: {},
       months: {},
       unplaced: [],
-      accounts: {}
+      accounts: {},
+      locks: dateLocks_(),
+      lockSaves: {}
     };
     let stats;
     let tx;
@@ -155,11 +157,12 @@ function syncItem_(itemId, deadline) {
     }
 
     // Statement rows that a bank row already here duplicates are folded into it.
-    const merged = mergeStatementDuplicates_(tx, ctx.months);
+    const merged = mergeStatementDuplicates_(tx, ctx.months, ctx);
     if (merged) stats.removed += merged;
     // Rows that no rule or bank category could place get an AI suggestion, still unreviewed.
     if (ctx.unplaced.length) aiSuggestCategories_(ctx.unplaced, ctx.typeOf);
     if (stats.added || stats.modified || stats.removed) writeTx_(tx);
+    Object.keys(ctx.lockSaves).forEach(function (id) { saveDateLock_(id, ctx.lockSaves[id]); });
     // Account names and last four digits, so the bank behind each row is known.
     const seen = Object.keys(ctx.accounts).map(function (id) {
       const a = ctx.accounts[id];
@@ -224,8 +227,9 @@ function applySyncPage_(ctx, page, stats) {
     if (takeover) {
       touch(takeover);
       delete byId[String(takeover[TX.ID - 1])];
+      moveDateLock_(ctx, String(takeover[TX.ID - 1]), t.transaction_id);
       takeover[TX.ID - 1] = t.transaction_id;
-      takeover[TX.DATE - 1] = plaidDate_(ctx, t);
+      setBankDate_(ctx, takeover, t);
       takeover[TX.AMOUNT - 1] = signedAmount_(t.amount, takeover[TX.CATEGORY - 1], ctx.typeOf);
       takeover[TX.PENDING - 1] = t.pending ? 'Yes' : 'No';
       byId[t.transaction_id] = takeover;
@@ -251,7 +255,7 @@ function applySyncPage_(ctx, page, stats) {
       row[TX.DESC - 1] = t.merchant_name || t.name || row[TX.DESC - 1];
       row[TX.MKEY - 1] = merchantKey_(row[TX.DESC - 1]);
     }
-    row[TX.DATE - 1] = plaidDate_(ctx, t);
+    setBankDate_(ctx, row, t);
     row[TX.AMOUNT - 1] = signedAmount_(t.amount, row[TX.CATEGORY - 1], ctx.typeOf);
     row[TX.PENDING - 1] = t.pending ? 'Yes' : 'No';
     touch(row);
@@ -323,6 +327,39 @@ function signedAmount_(plaidAmount, category, typeOf) {
   return typeOf[category] === 'Income' ? -plaidAmount : plaidAmount;
 }
 
+/**
+ * Puts the bank's date on a row, unless the owner set the date by hand. Then
+ * the owner's date stays and only the remembered bank date is updated.
+ */
+function setBankDate_(ctx, row, t) {
+  const id = String(row[TX.ID - 1]);
+  const bank = plaidDate_(ctx, t);
+  const lock = ctx.locks[id];
+  if (!lock) { row[TX.DATE - 1] = bank; return; }
+  const chosen = isoToDate_(lock.d);
+  row[TX.DATE - 1] = chosen || bank;
+  if (lock.bank !== ymd_(bank)) {
+    lock.bank = ymd_(bank);
+    ctx.lockSaves[id] = lock;
+  }
+}
+
+/** A row's id changes when a pending charge posts or a statement row is adopted; its date override follows. */
+function moveDateLock_(ctx, oldId, newId) {
+  const lock = ctx.locks[oldId];
+  if (!lock || oldId === newId) return;
+  delete ctx.locks[oldId];
+  ctx.locks[newId] = lock;
+  ctx.lockSaves[oldId] = null;
+  ctx.lockSaves[newId] = lock;
+}
+
+/** The date the bank gave a row, even when the owner moved it. */
+function bankDateOf_(ctx, row) {
+  const lock = ctx.locks[String(row[TX.ID - 1])];
+  return (lock && lock.bank && isoToDate_(lock.bank)) || row[TX.DATE - 1];
+}
+
 /** The date chosen by the Date To Use option, as a date with no time. */
 function plaidDate_(ctx, t) {
   const text = (!ctx.usePosted && t.authorized_date) ? t.authorized_date : t.date;
@@ -346,7 +383,7 @@ function findReconnectMatch_(ctx, t) {
     const r = rows[i];
     const id = String(r[TX.ID - 1]);
     if (r[TX.SOURCE - 1] !== 'Plaid' || ctx.claimed[id]) continue;
-    const d = r[TX.DATE - 1];
+    const d = bankDateOf_(ctx, r);
     if (!(d instanceof Date) || d.getTime() !== date) continue;
     if (Math.abs(Math.abs(Number(r[TX.AMOUNT - 1])) - Math.abs(t.amount)) > 0.005) continue;
     const acct = String(r[TX.ACCOUNT - 1]);
@@ -371,7 +408,7 @@ function findStatementMatch_(ctx, t) {
   let bestGap = Infinity;
   ctx.tx.rows.forEach(function (r) {
     if (r[TX.SOURCE - 1] !== 'Statement' || last4_(r[TX.ACCOUNT - 1]) !== mask) return;
-    const d = r[TX.DATE - 1];
+    const d = bankDateOf_(ctx, r);
     if (!(d instanceof Date)) return;
     if (Math.abs(Math.abs(Number(r[TX.AMOUNT - 1])) - Math.abs(t.amount)) > 0.005) return;
     const gap = Math.abs(d.getTime() - when);
@@ -392,10 +429,11 @@ function adoptStatementRow_(ctx, row, t) {
     row[TX.DESC - 1] = t.merchant_name || t.name || row[TX.DESC - 1];
     row[TX.MKEY - 1] = merchantKey_(row[TX.DESC - 1]);
   }
+  moveDateLock_(ctx, String(row[TX.ID - 1]), t.transaction_id);
   row[TX.ID - 1] = t.transaction_id;
   row[TX.SOURCE - 1] = 'Plaid';
   row[TX.ACCOUNT - 1] = ((account.name || 'Account') + ' ' + (account.mask || '')).trim();
-  row[TX.DATE - 1] = plaidDate_(ctx, t);
+  setBankDate_(ctx, row, t);
   row[TX.AMOUNT - 1] = signedAmount_(t.amount, row[TX.CATEGORY - 1], ctx.typeOf);
   row[TX.PLAID_CAT - 1] = pfc.detailed || pfc.primary || '';
   row[TX.PENDING - 1] = t.pending ? 'Yes' : 'No';
@@ -409,7 +447,7 @@ function adoptStatementRow_(ctx, row, t) {
  * and anything linked to the statement row is re-pointed.
  * @return {number} statement rows removed
  */
-function mergeStatementDuplicates_(tx, months) {
+function mergeStatementDuplicates_(tx, months, ctx) {
   const DAY = 24 * 60 * 60 * 1000;
   const key = function (r) { return last4_(r[TX.ACCOUNT - 1]) + '|' + Math.abs(Number(r[TX.AMOUNT - 1]) || 0).toFixed(2); };
   const bank = {};
@@ -442,6 +480,13 @@ function mergeStatementDuplicates_(tx, months) {
     }
     if (st[TX.NOTES - 1] && !best[TX.NOTES - 1]) best[TX.NOTES - 1] = st[TX.NOTES - 1];
     moved[String(st[TX.ID - 1])] = String(best[TX.ID - 1]);
+    // A date set by hand on the statement row carries over too.
+    if (ctx && ctx.locks[String(st[TX.ID - 1])] && !ctx.locks[String(best[TX.ID - 1])]) {
+      const lock = ctx.locks[String(st[TX.ID - 1])];
+      lock.bank = ymd_(best[TX.DATE - 1]);
+      moveDateLock_(ctx, String(st[TX.ID - 1]), String(best[TX.ID - 1]));
+      best[TX.DATE - 1] = isoToDate_(lock.d) || best[TX.DATE - 1];
+    }
     drop.push(st);
     [st, best].forEach(function (r) { months[monthKey_(r[TX.DATE - 1])] = true; });
   });

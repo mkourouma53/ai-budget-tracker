@@ -224,3 +224,62 @@ function monthKeyToDate_(key) {
   const parts = key.split('-');
   return new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
 }
+
+// ------------------------------------------------------------- Date overrides
+//
+// A date the owner set by hand on a bank or statement row. Syncs keep updating
+// the amount and pending state but leave this date alone. Stored per
+// transaction id in Document Properties as {d: chosen date, bank: the bank's
+// date}, both YYYY-MM-DD, so "Use bank date" can put the bank's date back.
+
+const DATE_LOCK_PREFIX = 'DATE_LOCK_';
+
+function dateLocks_() {
+  const all = PropertiesService.getDocumentProperties().getProperties();
+  const out = {};
+  Object.keys(all).forEach(function (k) {
+    if (k.indexOf(DATE_LOCK_PREFIX) !== 0) return;
+    try { out[k.slice(DATE_LOCK_PREFIX.length)] = JSON.parse(all[k]); } catch (err) { /* skip */ }
+  });
+  return out;
+}
+
+function dateLock_(id) {
+  const raw = PropertiesService.getDocumentProperties().getProperty(DATE_LOCK_PREFIX + id);
+  try { return raw ? JSON.parse(raw) : null; } catch (err) { return null; }
+}
+
+function saveDateLock_(id, lock) {
+  const props = PropertiesService.getDocumentProperties();
+  if (lock) props.setProperty(DATE_LOCK_PREFIX + id, JSON.stringify(lock));
+  else props.deleteProperty(DATE_LOCK_PREFIX + id);
+}
+
+/** Only rows a sync can rewrite need their date protected. */
+function datesCanLock_(row) {
+  const source = row[TX.SOURCE - 1];
+  return source === 'Plaid' || source === 'Statement';
+}
+
+/**
+ * Records a hand-set date. bankDate is the date it replaced, used only the
+ * first time, so the bank's own date is kept however often it is changed.
+ * Setting it back to the bank's date removes the override.
+ */
+function lockDate_(id, date, bankDate) {
+  const before = dateLock_(id);
+  const bank = before ? before.bank : (bankDate instanceof Date ? ymd_(bankDate) : '');
+  const chosen = ymd_(date);
+  saveDateLock_(id, chosen === bank ? null : { d: chosen, bank: bank });
+}
+
+/** A date cell's old value from an edit event, which arrives as a day serial number. */
+function serialToDate_(value) {
+  const n = Number(value);
+  if (!(n > 0)) {
+    const d = value ? new Date(value) : null;
+    return d && !isNaN(d.getTime()) ? new Date(d.getFullYear(), d.getMonth(), d.getDate()) : null;
+  }
+  const u = new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000);
+  return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate());
+}
