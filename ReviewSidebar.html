@@ -345,8 +345,8 @@
     $('dateInfo').textContent = it.bankDate ? 'Your date · the bank says ' + it.bankDate : '';
     $('dateBank').style.display = it.bankDate ? 'inline' : 'none';
   }
-  function saveDate(iso) {
-    const it = queue[index];
+  function saveDate(iso, item) {
+    const it = item || queue[index];
     note('');
     busy(1);
     google.script.run
@@ -358,7 +358,7 @@
         if (pending === 0) flush();
         if (queue[index] === it && view === 'card') renderCard();
       })
-      .withFailureHandler(fail)
+      .withFailureHandler(function (err) { note((err.message || String(err)) + ' The date for "' + it.desc + '" was not saved.', true); busy(-1); })
       .reviewSetDate(it.id, iso);
   }
   $('dateChange').addEventListener('click', function () {
@@ -409,6 +409,9 @@
     if (!it || it.done) return;
     const chosen = $('category').value;
     note('');
+    // A date typed in the date box counts too, without pressing its Save.
+    const typed = $('dateForm').style.display !== 'none' ? $('dateInput').value : '';
+    if (typed && typed !== it.iso) saveDate(typed, it);
     if (chosen !== it.category) {
       send({ id: it.id, type: 'category', category: chosen, always: $('always').checked }, it);
       it.category = chosen;
@@ -599,7 +602,6 @@
     if (e.key !== 'Enter' || view !== 'card' || $('card').style.display === 'none') return;
     if (document.activeElement && document.activeElement.tagName === 'BUTTON' && document.activeElement.id !== 'approve') return;
     e.preventDefault();
-    if (document.activeElement === $('dateInput')) { $('dateSave').click(); return; }
     approve();
   });
 
