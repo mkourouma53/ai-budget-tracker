@@ -50,10 +50,11 @@ function reviewGetQueue(month, includeReviewed) {
   });
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const locks = dateLocks_();
+  const byId = txById_(tx);
   const items = [];
   tx.rows.forEach(function (r) {
     const d = r[TX.DATE - 1];
-    if (!(d instanceof Date)) return;
+    if (!(d instanceof Date) || isGroupRow_(r)) return;
     if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
     const reviewed = r[TX.REVIEWED - 1] === true;
     if (reviewed && !includeReviewed) return;
@@ -70,7 +71,8 @@ function reviewGetQueue(month, includeReviewed) {
       // 'out': an expense friends may have repaid.
       kind: (r[TX.CATEGORY - 1] === REPAYMENT_CATEGORY || (type !== 'Income' && amount < 0)) ? 'in'
         : (type === 'Expenses' && amount > 0 ? 'out' : ''),
-      linked: String(r[TX.LINKED - 1]) !== '',
+      linked: String(r[TX.LINKED - 1]) !== '' && !groupOf_(byId, r),
+      group: groupOf_(byId, r) ? String(groupOf_(byId, r)[TX.DESC - 1]) : '',
       repaid: repaid[id] || null,
       id: String(r[TX.ID - 1]),
       time: d.getTime(),

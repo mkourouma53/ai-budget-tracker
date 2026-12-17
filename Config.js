@@ -31,9 +31,10 @@ const TX_HEADERS = [
 // Rules tab columns, 1-based.
 const RULE = {
   MATCH: 1, MATCH_TYPE: 2, CATEGORY: 3, ALSO_HIDE: 4, CREATED_BY: 5,
-  TIMES_USED: 6, LAST_USED: 7, ACTIVE: 8
+  TIMES_USED: 6, LAST_USED: 7, ACTIVE: 8, ACCOUNT: 9
 };
-const RULE_HEADERS = ['Match', 'Match Type', 'Category', 'Also Hide', 'Created By', 'Times Used', 'Last Used', 'Active'];
+// Account is last so adding it never moved existing rules. Blank means any account.
+const RULE_HEADERS = ['Match', 'Match Type', 'Category', 'Also Hide', 'Created By', 'Times Used', 'Last Used', 'Active', 'Account'];
 
 const TYPES = ['Expenses', 'Investments', 'Savings', 'Income', 'Taxes', 'Transfer'];
 const STATUS = { VISIBLE: 'Visible', HIDDEN: 'Hidden' };

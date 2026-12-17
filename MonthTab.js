@@ -276,7 +276,6 @@ function buildMonthTab_(ss, monthDate, sh, keepBudgets) {
     formats: { 1: money, 2: '0.0%', 3: money, 4: '0.0%' },
     input: []
   });
-  const allocBudget = '$' + letter(aBud) + '$' + p.total;
 
   // ---- Daily Funds
   p = plan.Daily;
@@ -328,7 +327,8 @@ function buildMonthTab_(ss, monthDate, sh, keepBudgets) {
   // ---- KPI cards
   const kpi = {
     income: '=' + incomeActual,
-    budget: '=' + allocBudget,
+    // Expenses only, so Budget, Amount Spent and Left To Spend are on the same basis.
+    budget: '=' + exp.budget,
     spent: '=' + exp.actual,
     // Expenses budget minus what has been spent: positive while under budget.
     left: '=' + exp.budget + '-' + exp.actual,
@@ -643,22 +643,47 @@ function refreshMonthList_(sh, meta, tx, typeOf, theme) {
   const oldAdd = sh.getRange(meta.add.first, L.LEFT_COL, L.ADD_ROWS, W).getValues()
     .filter(function (r) { return r[0] !== '' || r[1] !== '' || r[2] !== '' || r[3] !== ''; });
 
-  // This month's rows
+  // This month's rows. Group header rows are added below, once for each group with something this month.
   const mine = tx.rows.filter(function (r) {
     const d = r[TX.DATE - 1];
-    return d instanceof Date && monthKey_(d) === meta.month &&
+    return d instanceof Date && monthKey_(d) === meta.month && !isGroupRow_(r) &&
       r[TX.STATUS - 1] !== STATUS.HIDDEN && typeOf[r[TX.CATEGORY - 1]] !== 'Transfer';
   });
+  const byId = txById_(tx);
   const here = {};
   mine.forEach(function (r) { here[String(r[TX.ID - 1])] = true; });
+  // The group above a row: its own group, or the group of the member it repays.
+  const groupAbove = function (r) {
+    const parent = byId[String(r[TX.LINKED - 1])];
+    if (isGroupRow_(parent)) return parent;
+    return parent ? groupOf_(byId, parent) : null;
+  };
+  const groups = {};
+  mine.forEach(function (r) {
+    const g = groupAbove(r);
+    if (g && g[TX.STATUS - 1] !== STATUS.HIDDEN) groups[String(g[TX.ID - 1])] = g;
+  });
   const children = {};
   const parents = [];
+  const firstDate = {};      // group id -> its first date this month, where its header is placed
   mine.forEach(function (r) {
     const link = String(r[TX.LINKED - 1]);
-    if (link && here[link] && link !== String(r[TX.ID - 1])) (children[link] = children[link] || []).push(r);
+    const id = String(r[TX.ID - 1]);
+    let parentId = '';
+    if (link && link !== id && (here[link] || groups[link])) parentId = link;
+    else if (link && groupAbove(r) && groups[String(groupAbove(r)[TX.ID - 1])]) parentId = String(groupAbove(r)[TX.ID - 1]);
+    if (parentId) (children[parentId] = children[parentId] || []).push(r);
     else parents.push(r);
+    const g = groupAbove(r);
+    if (g) {
+      const gid = String(g[TX.ID - 1]);
+      const d = r[TX.DATE - 1];
+      if (!firstDate[gid] || d < firstDate[gid]) firstDate[gid] = d;
+    }
   });
-  const byDate = function (a, b) { return a[TX.DATE - 1] - b[TX.DATE - 1]; };
+  Object.keys(groups).forEach(function (gid) { parents.push(groups[gid]); });
+  const dateOf = function (r) { return isGroupRow_(r) ? firstDate[String(r[TX.ID - 1])] : r[TX.DATE - 1]; };
+  const byDate = function (a, b) { return dateOf(a) - dateOf(b); };
   parents.sort(byDate);
 
   const ids = [];
@@ -666,19 +691,25 @@ function refreshMonthList_(sh, meta, tx, typeOf, theme) {
   const bgs = [];
   const descFormats = [];
   const amountColors = [];
-  const push = function (r, child) {
-    const unreviewed = r[TX.REVIEWED - 1] !== true;
-    const bg = unreviewed ? c['Unreviewed'] : (values.length % 2 ? c['Band'] : '#FFFFFF');
+  const weights = [];
+  const push = function (r, depth) {
+    const group = isGroupRow_(r);
+    const unreviewed = !group && r[TX.REVIEWED - 1] !== true;
+    const bg = unreviewed ? c['Unreviewed'] : (group ? c['Table Header'] : (values.length % 2 ? c['Band'] : '#FFFFFF'));
+    // A group's header shows this month's part of it: members less what was repaid.
+    const amount = group ? groupNet_(tx, String(r[TX.ID - 1]), meta.month) : r[TX.AMOUNT - 1];
     ids.push([String(r[TX.ID - 1])]);
-    values.push([r[TX.DATE - 1], r[TX.DESC - 1], r[TX.CATEGORY - 1], r[TX.AMOUNT - 1], false]);
+    values.push([dateOf(r), r[TX.DESC - 1], r[TX.CATEGORY - 1], amount, false]);
     bgs.push([bg, bg, bg, bg, bg]);
-    descFormats.push([child ? '"      ↳ "@' : '@']);
-    amountColors.push([Number(r[TX.AMOUNT - 1]) < 0 ? c['Negative Text'] : '#000000']);
+    descFormats.push([depth === 0 ? '@' : (depth === 1 ? '"      ↳ "@' : '"             ↳ "@')]);
+    amountColors.push([Number(amount) < 0 ? c['Negative Text'] : '#000000']);
+    weights.push([group ? 'bold' : 'normal']);
   };
-  parents.forEach(function (r) {
-    push(r, false);
-    (children[String(r[TX.ID - 1])] || []).sort(byDate).forEach(function (k) { push(k, true); });
-  });
+  const walk = function (r, depth) {
+    push(r, depth);
+    (children[String(r[TX.ID - 1])] || []).sort(byDate).forEach(function (k) { walk(k, Math.min(depth + 1, 2)); });
+  };
+  parents.forEach(function (r) { walk(r, 0); });
 
   // Clear the old list and add area, then write the new one.
   const n = values.length;
@@ -705,6 +736,7 @@ function refreshMonthList_(sh, meta, tx, typeOf, theme) {
     dress(first, n);
     sh.getRange(first, L.LIST.DESC, n, 1).setNumberFormats(descFormats);
     sh.getRange(first, L.LIST.AMOUNT, n, 1).setFontColors(amountColors);
+    sh.getRange(first, L.LIST.DESC, n, 1).setFontWeights(weights);
   }
 
   const labelRow = first + n;

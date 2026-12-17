@@ -294,7 +294,8 @@ function plaidToRow_(ctx, t) {
 
   // Rules see the bank's original text as well as the merchant name.
   let res = null;
-  const hit = matchRules_(ctx.rules, (t.name || '') + ' ' + (t.merchant_name || ''), mkey);
+  const hit = matchRules_(ctx.rules, (t.name || '') + ' ' + (t.merchant_name || ''), mkey,
+    row[TX.ACCOUNT - 1] + ' ' + (ctx.item.name || ''));
   if (hit) res = { category: hit.category, source: 'Rule', hide: hit.hide, ruleRow: hit.row };
   else res = categorize_([], row, { incoming: t.amount < 0, text: (t.name || '') + ' ' + (t.merchant_name || ''), words: ctx.words });
   // A rule or bank mapping that names a category no longer on Settings is not used.

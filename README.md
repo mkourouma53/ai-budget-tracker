@@ -46,6 +46,8 @@ The sample data behind these images is in [`demo/sample-statement.csv`](demo/sam
 - **Rules that learn.** Changing a transaction's category saves a rule for that merchant and applies it to past and future transactions.
 - **Review queue.** New transactions wait in a sidebar to be approved, recategorized or hidden.
 - **Shared costs.** Repayments from friends and refunds can be linked to the expense they offset, so a category shows the owner's real share.
+- **Groups.** Transactions from a trip or event can be grouped under one named row with one category. Each keeps its own date and merchant, and repayments can be linked to one of them or to the group.
+- **Account rules.** A rule can be limited to one account, so the same merchant can be a subscription on a card and a transfer from a bank account.
 - **Income and taxes.** Pay stubs turn a net deposit into gross pay with withholding. Untaxed income produces an estimated tax set-aside.
 - **AI assistant (optional).** Answers questions about transactions, budgets, rules, settings, bank connections and how the workbook works, using the workbook's own figures. It proposes changes that are applied only on confirmation.
 - **Themes.** Twenty-six color presets, plus per-color and font settings that restyle every tab, chart and sidebar.
@@ -58,7 +60,7 @@ Each month tab also shows an editable list of that month's transactions. Edits m
 
 New transactions are categorized by the first step that matches:
 
-1. A rule on the Rules tab (merchant rules first, then keyword rules in order).
+1. A rule on the Rules tab (merchant rules first, then keyword rules in order). A rule limited to the transaction's account wins over one that is not.
 2. Transfer detection, so card payments and moves between the owner's accounts count nowhere.
 3. Repayment detection for incoming payments from person-to-person apps.
 4. The bank's own category.
@@ -139,6 +141,8 @@ Choose **Finance > Banks > Connect Bank** and sign in through Plaid Link. Transa
 | Fix a wrong date | Edit it on Transactions, a month tab's list, or the Review card. The new date stays through bank syncs, and **Use bank date** on the Review card undoes it |
 | Remove a transaction from totals | Tick **Hide**. Set Status back to Visible on Transactions to undo |
 | Link a repayment or refund | The Review card for the payment or for the expense |
+| Group a trip or event | **Add to a group** on a Review card. The group shows as one row with its transactions under it |
+| Tell one merchant apart by account | Fill in **Account** on the rule, for example the bank name or last four digits |
 | Import a statement | **Finance > Import Statement** |
 | Record a pay stub | **Finance > Upload Pay Stub** |
 | Ask a question | **Ask AI** button on a month tab |

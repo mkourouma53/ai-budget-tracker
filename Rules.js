@@ -14,7 +14,7 @@ function buildRulesTab_(ss) {
     const rows = [];
     STARTER_CATEGORIES.forEach(function (c) {
       c.words.forEach(function (w) {
-        rows.push([w, 'Contains', c.name, false, 'Starter', 0, '', true]);
+        rows.push([w, 'Contains', c.name, false, 'Starter', 0, '', true, '']);
       });
     });
     sh.getRange(2, 1, rows.length, width).setValues(rows);
@@ -73,6 +73,7 @@ function merchantKey_(text) {
 function readRules_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(TABS.RULES);
   if (!sh) return [];
+  ruleColumns_(sh);
   const last = sh.getLastRow();
   if (last < 2) return [];
   const out = [];
@@ -85,7 +86,8 @@ function readRules_() {
       match: match,
       type: String(r[RULE.MATCH_TYPE - 1]).trim(),
       category: category,
-      hide: r[RULE.ALSO_HIDE - 1] === true
+      hide: r[RULE.ALSO_HIDE - 1] === true,
+      account: normalize_(r[RULE.ACCOUNT - 1])
     });
   });
   return out;
@@ -96,16 +98,45 @@ function readRules_() {
  * match whole words, so "bar" does not catch "barber".
  * @return {{row:number, category:string, hide:boolean}|null}
  */
-function matchRules_(rules, description, merchantKey) {
+function matchRules_(rules, description, merchantKey, account) {
   const key = merchantKey || merchantKey_(description);
-  for (let i = 0; i < rules.length; i++) {
-    if (rules[i].type === 'Merchant' && rules[i].match === key) return rules[i];
-  }
   const padded = ' ' + normalize_(description) + ' ';
-  for (let i = 0; i < rules.length; i++) {
-    if (rules[i].type === 'Contains' && padded.indexOf(' ' + rules[i].match + ' ') >= 0) return rules[i];
+  const acct = ' ' + normalize_(account) + ' ';
+  // A rule with an Account only applies to rows from that account, and beats one without.
+  const fits = function (r, scoped) {
+    return scoped ? (r.account !== '' && acct.indexOf(' ' + r.account + ' ') >= 0) : r.account === '';
+  };
+  const passes = [
+    function (r) { return r.type === 'Merchant' && r.match === key; },
+    function (r) { return r.type === 'Contains' && padded.indexOf(' ' + r.match + ' ') >= 0; }
+  ];
+  for (let p = 0; p < passes.length; p++) {
+    for (let s = 0; s < 2; s++) {
+      for (let i = 0; i < rules.length; i++) {
+        if (passes[p](rules[i]) && fits(rules[i], s === 0)) return rules[i];
+      }
+    }
   }
   return null;
+}
+
+/** A row's account with its bank's name, which is what an Account rule is matched against. */
+function accountText_(row) {
+  const account = String(row[TX.ACCOUNT - 1] || '');
+  return account + ' ' + (bankNames_()[account] || '');
+}
+
+/** Account name -> bank name, from what each connected bank last reported. Read once per run. */
+let BANK_NAMES_ = null;
+function bankNames_() {
+  if (BANK_NAMES_) return BANK_NAMES_;
+  BANK_NAMES_ = {};
+  try {
+    listItems_().forEach(function (it) {
+      (it.accounts || []).forEach(function (a) { BANK_NAMES_[a] = it.name; });
+    });
+  } catch (err) { /* nothing connected */ }
+  return BANK_NAMES_;
 }
 
 /**
@@ -117,7 +148,7 @@ function matchRules_(rules, description, merchantKey) {
  * @return {{category:string, source:string, hide:boolean, ruleRow:number}|null}
  */
 function categorize_(rules, row, bank) {
-  const hit = matchRules_(rules, row[TX.DESC - 1], row[TX.MKEY - 1]);
+  const hit = matchRules_(rules, row[TX.DESC - 1], row[TX.MKEY - 1], accountText_(row));
   if (hit) return { category: hit.category, source: 'Rule', hide: hit.hide, ruleRow: hit.row };
 
   const plaid = String(row[TX.PLAID_CAT - 1] || '');
@@ -161,7 +192,7 @@ function applyRulesNow_() {
     let hidden = 0;
     let skipped = 0;
     tx.rows.forEach(function (r) {
-      if (r[TX.CAT_SOURCE - 1] === 'Edited') { skipped++; return; }
+      if (r[TX.CAT_SOURCE - 1] === 'Edited' || isGroupRow_(r)) { skipped++; return; }
       const res = categorize_(rules, r);
       if (!res || !typeOf[res.category]) return;      // nothing matched, or it names a category that is not on Settings
       const d = r[TX.DATE - 1];
@@ -216,30 +247,49 @@ function bumpRules_(used) {
  */
 function learnFromEdits_(tx, edited, by) {
   const out = { note: '', months: {} };
-  const want = {};   // merchant key -> category, last choice wins
+  // A transaction in a group takes the group's category, so it teaches nothing.
+  const byId = txById_(tx);
+  edited = edited.filter(function (r) { return !groupOf_(byId, r) && !isGroupRow_(r); });
+  // The same merchant on another account with a different category the owner
+  // already settled (a card subscription versus a bank transfer, say) means
+  // the rule is saved for this account only.
+  const want = {};   // merchant key + account -> {key, account, category}, last choice wins
   edited.forEach(function (r) {
     const key = String(r[TX.MKEY - 1] || merchantKey_(r[TX.DESC - 1]));
-    if (key) want[key] = String(r[TX.CATEGORY - 1]);
+    if (!key) return;
+    const category = String(r[TX.CATEGORY - 1]);
+    const account = String(r[TX.ACCOUNT - 1] || '');
+    const clash = account !== '' && tx.rows.some(function (o) {
+      return o !== r && String(o[TX.MKEY - 1]) === key && String(o[TX.ACCOUNT - 1] || '') !== account &&
+        String(o[TX.CATEGORY - 1]) !== category && (o[TX.REVIEWED - 1] === true || o[TX.CAT_SOURCE - 1] === 'Edited') &&
+        !groupOf_(byId, o) && !String(o[TX.LINKED - 1]);
+    });
+    const scope = clash ? account : '';
+    want[key + '|' + scope] = { key: key, account: scope, category: category };
   });
   const keys = Object.keys(want);
   if (!keys.length) return out;
 
   const sh = SpreadsheetApp.getActive().getSheetByName(TABS.RULES);
   const width = RULE_HEADERS.length;
+  ruleColumns_(sh);
   const last = sh.getLastRow();
   const rules = last < 2 ? [] : sh.getRange(2, 1, last - 1, width).getValues();
   const today = new Date();
-  keys.forEach(function (key) {
+  rules.forEach(function (r) { while (r.length < width) r.push(''); });
+  keys.forEach(function (k) {
+    const w = want[k];
     let found = false;
     rules.forEach(function (r) {
-      if (r[RULE.MATCH_TYPE - 1] === 'Merchant' && normalize_(r[RULE.MATCH - 1]) === key) {
-        r[RULE.CATEGORY - 1] = want[key];
+      if (r[RULE.MATCH_TYPE - 1] === 'Merchant' && normalize_(r[RULE.MATCH - 1]) === w.key &&
+          normalize_(r[RULE.ACCOUNT - 1]) === normalize_(w.account)) {
+        r[RULE.CATEGORY - 1] = w.category;
         r[RULE.CREATED_BY - 1] = by;
         r[RULE.ACTIVE - 1] = true;
         found = true;
       }
     });
-    if (!found) rules.push([key, 'Merchant', want[key], false, by, 0, today, true]);
+    if (!found) rules.push([w.key, 'Merchant', w.category, false, by, 0, today, true, w.account]);
   });
   // Blank lines inside the list would otherwise be written back as gaps.
   const kept = rules.filter(function (r) { return String(r[RULE.MATCH - 1]).trim() !== ''; });
@@ -252,16 +302,33 @@ function learnFromEdits_(tx, edited, by) {
   const typeOf = categoryTypes_();
   tx.rows.forEach(function (r) {
     const key = String(r[TX.MKEY - 1]);
-    if (!want[key] || r[TX.CAT_SOURCE - 1] === 'Edited' || r[TX.CATEGORY - 1] === want[key]) return;
-    setCategory_(r, want[key], typeOf);
+    const w = want[key + '|' + String(r[TX.ACCOUNT - 1] || '')] || want[key + '|'];
+    if (!w || r[TX.CAT_SOURCE - 1] === 'Edited' || r[TX.CATEGORY - 1] === w.category || groupOf_(byId, r)) return;
+    // An account wide rule leaves rows that an account rule for this merchant covers.
+    if (!w.account && rules.some(function (x) {
+      return x[RULE.MATCH_TYPE - 1] === 'Merchant' && normalize_(x[RULE.MATCH - 1]) === key && x[RULE.ACTIVE - 1] === true &&
+        normalize_(x[RULE.ACCOUNT - 1]) !== '' && (' ' + normalize_(accountText_(r)) + ' ').indexOf(' ' + normalize_(x[RULE.ACCOUNT - 1]) + ' ') >= 0;
+    })) return;
+    setCategory_(r, w.category, typeOf);
     r[TX.CAT_SOURCE - 1] = 'Rule';
     moved++;
     const d = r[TX.DATE - 1];
     if (d instanceof Date) out.months[monthKey_(d)] = true;
   });
+  const one = want[keys[0]];
   out.note = keys.length === 1
-    ? 'Rule saved: "' + keys[0] + '" is ' + want[keys[0]] + '.'
+    ? 'Rule saved: "' + one.key + '"' + (one.account ? ' from ' + one.account : '') + ' is ' + one.category + '.'
     : keys.length + ' rules saved.';
   if (moved) out.note += ' ' + moved + ' other ' + (moved === 1 ? 'transaction' : 'transactions') + ' changed to match.';
   return out;
+}
+
+/** A Rules tab made before the Account column existed gets it, header included. */
+function ruleColumns_(sh) {
+  const width = RULE_HEADERS.length;
+  if (sh.getMaxColumns() < width) sh.insertColumnsAfter(sh.getMaxColumns(), width - sh.getMaxColumns());
+  if (String(sh.getRange(1, RULE.ACCOUNT).getValue()) !== RULE_HEADERS[RULE.ACCOUNT - 1]) {
+    sh.getRange(1, RULE.ACCOUNT).setValue(RULE_HEADERS[RULE.ACCOUNT - 1])
+      .setNote('Optional. Words from the account name or bank name, or its last four digits. The rule then only applies to that account. Blank means every account.');
+  }
 }

@@ -90,6 +90,7 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
     let changed = 0;
     let reverted = 0;
     let hidden = 0;
+    let groupKept = 0;
     const recategorized = [];
     const months = {};
     months[meta.month] = true;
@@ -103,6 +104,29 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
       const category = String(v[3]).trim();
       const amount = v[4];
       const hide = v[5] === true;
+
+      // A group's header row: its name, category and Hide can change. Its date and amount are worked out.
+      if (isGroupRow_(row)) {
+        if (desc && desc !== String(row[TX.DESC - 1])) { row[TX.DESC - 1] = desc; changed++; }
+        if (category && category !== String(row[TX.CATEGORY - 1])) {
+          setCategory_(row, category, typeOf);         // its members follow when it is written
+          changed++;
+        }
+        if (hide) {
+          const gid = String(row[TX.ID - 1]);
+          row[TX.STATUS - 1] = STATUS.HIDDEN;
+          tx.rows.forEach(function (r) {
+            if (String(r[TX.LINKED - 1]) !== gid) return;
+            r[TX.STATUS - 1] = STATUS.HIDDEN;
+            const d = r[TX.DATE - 1];
+            if (d instanceof Date) months[monthKey_(d)] = true;
+          });
+          hidden++;
+          changed++;
+        }
+        return;
+      }
+      const inGroup = groupOf_(byId, row);
 
       const oldDate = row[TX.DATE - 1];
       if (!(date instanceof Date) || !(oldDate instanceof Date) || date.getTime() !== oldDate.getTime()) {
@@ -120,11 +144,14 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
       }
       if (desc && desc !== String(row[TX.DESC - 1])) { row[TX.DESC - 1] = desc; changed++; }
       if (category && category !== String(row[TX.CATEGORY - 1])) {
-        setCategory_(row, category, typeOf);
-        row[TX.CAT_SOURCE - 1] = 'Edited';
-        row[TX.REVIEWED - 1] = true;
-        recategorized.push(row);
-        changed++;
+        if (inGroup) groupKept++;
+        else {
+          setCategory_(row, category, typeOf);
+          row[TX.CAT_SOURCE - 1] = 'Edited';
+          row[TX.REVIEWED - 1] = true;
+          recategorized.push(row);
+          changed++;
+        }
       }
       if (hide) { row[TX.STATUS - 1] = STATUS.HIDDEN; hidden++; changed++; }
     });
@@ -141,6 +168,7 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
     const notes = [];
     if (reverted) notes.push('Amounts come from the bank and were put back. Only rows you added by hand can change them. Dates can be changed and stay put through syncs.');
     if (hidden) notes.push(hidden + ' hidden. Set Status back to Visible on Transactions to restore.');
+    if (groupKept) notes.push('Transactions in a group take the group\'s category. Change it on the group\'s row, or take the transaction out of the group in Review.');
     if (learned) notes.push(learned);
     if (notes.length) ss.toast(notes.join(' '), 'Finance', 8);
   });
@@ -170,7 +198,7 @@ function addRowsEdited_(ss, sh, meta) {
       let source = 'Edited';
       let status = v[4] === true ? STATUS.HIDDEN : STATUS.VISIBLE;
       if (!category) {
-        const hit = matchRules_(rules, desc);
+        const hit = matchRules_(rules, desc, '', 'Cash');
         category = hit ? hit.category : DEFAULT_CATEGORY;
         source = hit ? 'Rule' : 'Default';
         if (hit && hit.hide) status = STATUS.HIDDEN;

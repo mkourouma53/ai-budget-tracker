@@ -47,6 +47,7 @@ function reviewCandidates(id) {
   const mode = (type === 'Expenses' && amount > 0 && !isRepayment) ? 'out' : 'in';
   const paid = Math.abs(amount);
   const out = [];
+  const byIdAll = txById_(tx);
   // A refund comes back from the merchant that was paid, so the same merchant
   // outranks everything else. Person to person payments (Zelle, Venmo...) name
   // the friend, not the merchant, so for those the usual scoring applies.
@@ -67,7 +68,12 @@ function reviewCandidates(id) {
     const d = r[TX.DATE - 1];
     if (!(d instanceof Date) || r === row || r[TX.STATUS - 1] === STATUS.HIDDEN) return;
     const k = cats[r[TX.CATEGORY - 1]] || {};
-    const a = Number(r[TX.AMOUNT - 1]) || 0;
+    const isGroup = isGroupRow_(r);
+    if (isGroup && mode !== 'in') return;
+    // A group is offered by what was spent in it, so a payment can cover the trip as a whole.
+    const a = isGroup ? groupRows_(tx, String(r[TX.ID - 1])).reduce(function (t, x) {
+      return t + Math.max(0, Number(x[TX.AMOUNT - 1]) || 0);
+    }, 0) : (Number(r[TX.AMOUNT - 1]) || 0);
     const days = Math.round((when - d.getTime()) / DAY);   // positive: r happened before this row
     let score = 0;
     let near = true;      // inside the usual window; everything else is still offered, lower down
@@ -93,10 +99,13 @@ function reviewCandidates(id) {
       const parts = paid / Math.abs(a);
       if (parts >= 1.9 && parts <= 8.1 && Math.abs(parts - Math.round(parts)) < 0.02) score += 0.7;
     }
-    const merchant = sameMerchant(r);
+    const merchant = !isGroup && sameMerchant(r);
     if (merchant) { score += 3; near = true; }
+    const inGroup = groupOf_(byIdAll, r);
     out.push({
       merchant: merchant,
+      group: isGroup,
+      groupName: inGroup ? String(inGroup[TX.DESC - 1]) : '',
       id: String(r[TX.ID - 1]),
       date: Utilities.formatDate(d, tz, 'MMM d'),
       desc: String(r[TX.DESC - 1]),
@@ -175,7 +184,8 @@ function reviewLink(a) {
     mark(expense);
     writeTx_(tx);
     Object.keys(tx.touched || {}).forEach(function (k) { months[k] = true; });
-    const share = (Number(expense[TX.AMOUNT - 1]) || 0) - repaidTotal_(tx, String(expense[TX.ID - 1]));
+    const share = isGroupRow_(expense) ? groupNet_(tx, String(expense[TX.ID - 1]))
+      : (Number(expense[TX.AMOUNT - 1]) || 0) - repaidTotal_(tx, String(expense[TX.ID - 1]));
     return {
       note: (count ? count + (count === 1 ? ' payment' : ' payments') + ' totaling ' + money_(total) + ' linked to ' +
         expense[TX.DESC - 1] + '. ' : '') + (unlinked ? unlinked + ' unlinked. ' : '') + 'Your share is now ' + money_(share) + '.',

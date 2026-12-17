@@ -243,6 +243,9 @@ const WORKBOOK_GUIDE = [
   '- Categorizing: a rule first (merchant rules, then keyword rules), then transfer detection, then repayment detection for person to person apps, then the bank\'s category, then an AI suggestion. Changing a category on a transaction saves a merchant rule and applies it to past and future rows.',
   '- Review: new transactions wait unreviewed (highlighted) until approved. Hide removes a row from every total without deleting it. Repayments and refunds are linked to the expense they offset and take its category; they stay in step if the expense\'s category changes.',
   '- Dates: a date changed by hand on Transactions, a month list or a Review card stays through syncs; Use bank date on the Review card undoes it. Amounts on bank rows cannot be changed.',
+  '- Groups: transactions can be grouped in Review (Add to a group), for a trip for example. The group shows as one row with its transactions under it, every member takes the group\'s category, and a repayment can be linked to one member or the whole group. Groups are not rules.',
+  '- Account rules: a rule with an Account on the Rules tab only applies to that account (words from the account or bank name, or its last four digits) and beats a rule without one. Changing a category on a merchant that has a different settled category on another account saves the rule for that account only.',
+  '- Month cards: Budget, Amount Spent and Left To Spend are expenses only. Amount Saved is income less taxes and expenses, so investments and savings count as saved.',
   '- Duplicates: a row from both a statement and a bank sync is merged automatically when the account last four, amount and date (within two days) match.',
   '- Taxes: income marked Before Tax on Settings gets an estimated set aside at its percentage, shown on month tabs and the Year Overview.'
 ].join('\n');
@@ -311,7 +314,7 @@ const ASSISTANT_TOOLS = [
   },
   {
     name: 'get_rules',
-    description: 'Every rule on the Rules tab: what it matches, how (Merchant is the exact merchant, Contains is whole words), the category it sets, whether it also hides, how often it has been used, and whether it is active. Use it to explain why a transaction got its category or before proposing a rule.',
+    description: 'Every rule on the Rules tab: what it matches, how (Merchant is the exact merchant, Contains is whole words), the account it is limited to (any, or words from an account or bank name), the category it sets, whether it also hides, how often it has been used, and whether it is active. Use it to explain why a transaction got its category or before proposing a rule.',
     input_schema: { type: 'object', properties: {} }
   },
   {
@@ -445,9 +448,10 @@ function toolQuery_(ctx, q) {
   const text = q.text ? String(q.text).toLowerCase() : '';
   const status = q.status || 'Visible';
   const limit = Math.min(200, Math.max(1, Number(q.limit) || 50));
+  const byId = txById_(ctx.tx);
   const matched = ctx.tx.rows.filter(function (r) {
     const d = r[TX.DATE - 1];
-    if (!(d instanceof Date)) return false;
+    if (!(d instanceof Date) || isGroupRow_(r)) return false;
     const hidden = r[TX.STATUS - 1] === STATUS.HIDDEN;
     if (status === 'Visible' && hidden) return false;
     if (status === 'Hidden' && !hidden) return false;
@@ -483,7 +487,8 @@ function toolQuery_(ctx, q) {
         source: String(r[TX.SOURCE - 1]),
         notes: String(r[TX.NOTES - 1]) || undefined,
         reviewed: r[TX.REVIEWED - 1] === true,
-        linked_to: String(r[TX.LINKED - 1]) || undefined
+        linked_to: (String(r[TX.LINKED - 1]) && !isGroupRow_(byId[String(r[TX.LINKED - 1])])) ? String(r[TX.LINKED - 1]) : undefined,
+        group: groupOf_(byId, r) ? String(groupOf_(byId, r)[TX.DESC - 1]) : undefined
       };
     })
   };
@@ -906,7 +911,8 @@ function toolRules_() {
       created_by: String(r[RULE.CREATED_BY - 1]),
       times_used: Number(r[RULE.TIMES_USED - 1]) || 0,
       last_used: last instanceof Date ? Utilities.formatDate(last, tz, 'yyyy-MM-dd') : undefined,
-      active: r[RULE.ACTIVE - 1] === true
+      active: r[RULE.ACTIVE - 1] === true,
+      account: String(r[RULE.ACCOUNT - 1] || '') || 'any'
     });
   });
   return { count: rules.length, rules: rules };

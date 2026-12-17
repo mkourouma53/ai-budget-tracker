@@ -132,7 +132,7 @@ function styleRules_(sh, theme) {
       .whenFormulaSatisfied('=AND($A2<>"",ISEVEN(ROW()))').setRanges([all])
       .setBackground(theme.colors['Band']).build()
   ]);
-  [240, 110, 170, 90, 100, 95, 100, 70].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  [240, 110, 170, 90, 100, 95, 100, 70, 190].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
 }
 
 /** Alternating white and Band backgrounds for a block of rows. */

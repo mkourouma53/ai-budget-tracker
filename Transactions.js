@@ -95,7 +95,8 @@ function readTx_() {
 /** Writes every transaction back in one pass, newest first. */
 function writeTx_(tx) {
   const sh = tx.sh;
-  // Linked repayments and refunds follow their expense, whatever changed it.
+  tidyGroups_(tx);
+  // Linked repayments and refunds follow their expense, and group members their group, whatever changed it.
   tx.touched = syncLinkedCategories_(tx);
   const rows = tx.rows.slice();
   const time = function (r) {
@@ -174,7 +175,8 @@ function syncLinkedCategories_(tx) {
     typeOf = typeOf || categoryTypes_();
     setCategory_(r, category, typeOf);
     // Money coming back always lowers the expense, so it stays negative.
-    if (typeOf[category] !== 'Income' && Number(r[TX.AMOUNT - 1]) > 0) r[TX.AMOUNT - 1] = -Number(r[TX.AMOUNT - 1]);
+    // A repayment is stored negative. A group member is spending and stays positive.
+    if (typeOf[category] !== 'Income' && Number(r[TX.AMOUNT - 1]) > 0 && !isGroupRow_(parent)) r[TX.AMOUNT - 1] = -Number(r[TX.AMOUNT - 1]);
     r[TX.CAT_SOURCE - 1] = 'Edited';
     const d = r[TX.DATE - 1];
     if (d instanceof Date) touched[monthKey_(d)] = true;

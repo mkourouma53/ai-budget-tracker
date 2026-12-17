@@ -105,6 +105,7 @@
       <div class="actions">
         <button class="act main" id="approve">Approve</button>
         <button class="act wide" id="link" style="display:none"></button>
+        <button class="act wide" id="groupBtn" style="display:none"></button>
         <button class="act" id="hide">Hide</button>
         <button class="act" id="skip">Skip</button>
         <button class="act" id="back">Back</button>
@@ -129,6 +130,28 @@
     <div class="actions">
       <button class="act main" id="pickLink">Link</button>
       <button class="act wide" id="pickCancel">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Grouping transactions: a trip, a move, an event -->
+  <div id="grouper" style="display:none">
+    <h3>Group transactions</h3>
+    <div class="sub">Every transaction in a group takes its category. A repayment can then be linked to one of them or to the whole group.</div>
+    <label class="field" for="grpWhich">Group</label>
+    <select id="grpWhich" style="margin-bottom:8px"></select>
+    <label class="field" for="grpName">Name</label>
+    <input type="text" id="grpName" placeholder="Miami trip" style="width:100%;padding:7px 6px;font:inherit;border:1px solid var(--border);border-radius:6px;margin-bottom:8px">
+    <label class="field" for="grpCat">Category</label>
+    <select id="grpCat" style="margin-bottom:8px"></select>
+    <label class="field" for="grpSearch">Transactions</label>
+    <input type="text" id="grpSearch" placeholder="Search by name, amount or category" style="width:100%;padding:7px 6px;font:inherit;border:1px solid var(--border);border-radius:6px;margin-bottom:6px">
+    <div class="rows" id="grpRows" style="max-height:300px;overflow:auto"></div>
+    <button class="link" id="grpMore" style="margin-top:6px;display:none"></button>
+    <div class="sum" id="grpSum" style="display:none"></div>
+    <div class="actions">
+      <button class="act main" id="grpSave">Save group</button>
+      <button class="act wide" id="grpDelete" style="display:none">Remove group</button>
+      <button class="act wide" id="grpCancel">Cancel</button>
     </div>
   </div>
 
@@ -206,7 +229,7 @@
   function fail(err) { note(err.message || String(err), true); busy(-1); }
 
   function load(keepId) {
-    ['card', 'list', 'picker', 'done', 'approveAll'].forEach(function (id) { $(id).style.display = 'none'; });
+    ['card', 'list', 'picker', 'grouper', 'done', 'approveAll'].forEach(function (id) { $(id).style.display = 'none'; });
     $('loading').style.display = 'block';
     google.script.run
       .withSuccessHandler(function (res) {
@@ -236,12 +259,13 @@
   function render() {
     const waiting = left();
     const remaining = open();
-    ['card', 'list', 'picker', 'done'].forEach(function (id) { $(id).style.display = 'none'; });
+    ['card', 'list', 'picker', 'grouper', 'done'].forEach(function (id) { $(id).style.display = 'none'; });
+    const aside = view === 'picker' || view === 'grouper';
     $('count').textContent = waiting.length ? waiting.length + ' to review' : (includeReviewed ? 'Nothing waiting' : '');
-    $('toggleView').textContent = !remaining.length || view === 'picker' ? '' : (view === 'list' ? 'One at a time' : 'Show list');
+    $('toggleView').textContent = !remaining.length || aside ? '' : (view === 'list' ? 'One at a time' : 'Show list');
     $('toggleReviewed').textContent = includeReviewed ? 'Hide reviewed' : 'Show reviewed';
-    $('toggleReviewed').style.display = view === 'picker' ? 'none' : 'inline';
-    $('approveAll').style.display = (waiting.length > 1 && view !== 'picker') ? 'block' : 'none';
+    $('toggleReviewed').style.display = aside ? 'none' : 'inline';
+    $('approveAll').style.display = (waiting.length > 1 && !aside) ? 'block' : 'none';
     if (!remaining.length) {
       $('done').style.display = 'block';
       $('doneText').textContent = queue.length ? 'You reviewed everything in this queue.' : 'Nothing is waiting for review.';
@@ -250,6 +274,7 @@
     }
     if (view === 'list') return renderList();
     if (view === 'picker') return renderPicker();
+    if (view === 'grouper') return renderGrouper();
     if (queue[index].done) advance();
     renderCard();
   }
@@ -315,6 +340,10 @@
     } else {
       link.style.display = 'none';
     }
+    const gb = $('groupBtn');
+    const groupable = it.amount >= 0 && it.kind !== 'in' && income.indexOf(it.category) < 0;
+    gb.style.display = groupable ? 'block' : 'none';
+    gb.textContent = it.group ? 'Group · ' + it.group : 'Add to a group';
     // Money that came in and is not income yet: one question settles it.
     const dep = $('deposit');
     $('depositRow').style.display = it.kind === 'in' ? 'block' : 'none';
@@ -542,8 +571,10 @@
       });
       const mid = document.createElement('div'); mid.style.minWidth = '0';
       const d = document.createElement('div'); d.className = 'd'; d.textContent = o.desc;
+      if (o.group) d.textContent = 'Group: ' + o.desc;
       if (o.suggested) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = o.merchant ? 'same merchant' : 'likely'; d.appendChild(t); }
-      const s = document.createElement('div'); s.className = 's'; s.textContent = o.date + ' · ' + o.category;
+      const s = document.createElement('div'); s.className = 's';
+      s.textContent = o.date + ' · ' + o.category + (o.group ? ' · whole group' : (o.groupName ? ' · in ' + o.groupName : ''));
       mid.appendChild(d); mid.appendChild(s);
       const a = document.createElement('div'); a.className = 'a'; a.textContent = money(o.amount);
       row.appendChild(input); row.appendChild(mid); row.appendChild(a);
@@ -603,6 +634,128 @@
     if (document.activeElement && document.activeElement.tagName === 'BUTTON' && document.activeElement.id !== 'approve') return;
     e.preventDefault();
     approve();
+  });
+
+  // ---- Groups
+  let grp = null;      // { data, groupId, chosen:{}, all }
+  $('groupBtn').addEventListener('click', function () {
+    const it = queue[index];
+    note('');
+    $('groupBtn').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        $('groupBtn').disabled = false;
+        grp = { data: res, groupId: '', chosen: {}, all: false };
+        const sel = $('grpWhich');
+        sel.innerHTML = '';
+        const opt = function (value, text) { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); };
+        opt('', 'New group');
+        res.groups.forEach(function (g) { opt(g.id, g.name + ' · ' + g.date + ' · ' + money(g.total)); });
+        const cat = $('grpCat');
+        cat.innerHTML = '';
+        res.categories.forEach(function (n) { const o = document.createElement('option'); o.value = n; o.textContent = n; cat.appendChild(o); });
+        pickGroup(res.current);
+        $('grpSearch').value = '';
+        view = 'grouper';
+        render();
+      })
+      .withFailureHandler(function (err) { $('groupBtn').disabled = false; note(err.message || String(err), true); })
+      .reviewGroupOptions(it.id);
+  });
+
+  function pickGroup(id) {
+    const it = queue[index];
+    const g = grp.data.groups.filter(function (x) { return x.id === id; })[0];
+    grp.groupId = g ? g.id : '';
+    grp.chosen = {};
+    $('grpWhich').value = grp.groupId;
+    if (g) {
+      g.members.forEach(function (m) { grp.chosen[m] = true; });
+      $('grpName').value = g.name;
+      $('grpCat').value = g.category;
+    } else {
+      $('grpName').value = '';
+      const cats = grp.data.categories;
+      $('grpCat').value = cats.indexOf(grp.data.suggestion) >= 0 ? grp.data.suggestion : (cats[0] || '');
+    }
+    grp.chosen[it.id] = true;
+    $('grpDelete').style.display = g ? 'block' : 'none';
+  }
+
+  function renderGrouper() {
+    $('grouper').style.display = 'block';
+    const box = $('grpRows');
+    box.innerHTML = '';
+    const term = $('grpSearch').value.trim().toLowerCase();
+    const near = grp.data.candidates.filter(function (o) { return o.away <= 14 || grp.chosen[o.id]; });
+    const showAll = grp.all || term !== '';
+    const shown = (showAll ? grp.data.candidates : near).filter(function (o) {
+      if (!term) return true;
+      return (o.desc + ' ' + o.category + ' ' + o.amount.toFixed(2) + ' ' + o.date + ' ' + o.account).toLowerCase().indexOf(term) >= 0;
+    }).slice(0, 200);
+    $('grpMore').style.display = (!showAll && grp.data.candidates.length > near.length) ? 'inline' : 'none';
+    $('grpMore').textContent = 'Not here? Show all ' + grp.data.candidates.length + ' transactions';
+    shown.forEach(function (o) {
+      const row = document.createElement('label');
+      row.className = 'row pick';
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = !!grp.chosen[o.id];
+      input.addEventListener('change', function () {
+        if (input.checked) grp.chosen[o.id] = true; else delete grp.chosen[o.id];
+        grpSum();
+      });
+      const mid = document.createElement('div'); mid.style.minWidth = '0';
+      const d = document.createElement('div'); d.className = 'd'; d.textContent = o.desc;
+      if (o.group && o.group !== grp.groupId) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'in ' + o.groupName; d.appendChild(t); }
+      const s = document.createElement('div'); s.className = 's'; s.textContent = o.date + ' · ' + o.category;
+      mid.appendChild(d); mid.appendChild(s);
+      const a = document.createElement('div'); a.className = 'a'; a.textContent = money(o.amount);
+      row.appendChild(input); row.appendChild(mid); row.appendChild(a);
+      box.appendChild(row);
+    });
+    grpSum();
+  }
+
+  function grpSum() {
+    const chosen = grp.data.candidates.filter(function (o) { return grp.chosen[o.id]; });
+    const el = $('grpSum');
+    el.style.display = chosen.length ? 'block' : 'none';
+    el.textContent = chosen.length + (chosen.length === 1 ? ' transaction' : ' transactions') + ' totaling ' +
+      money(chosen.reduce(function (t, o) { return t + o.amount; }, 0)) + '. Anything picked that is in another group moves here.';
+    $('grpSave').disabled = !chosen.length;
+  }
+
+  function groupDone(res) {
+    const it = queue[index];
+    touched[it.month] = true;
+    (res.months || []).forEach(function (k) { touched[k] = true; });
+    busy(-1);
+    grp = null;
+    flush();
+    load(it.id);
+    setTimeout(function () { note(res.note, false); }, 50);
+  }
+
+  $('grpWhich').addEventListener('change', function () { pickGroup($('grpWhich').value); renderGrouper(); });
+  $('grpSearch').addEventListener('input', function () { renderGrouper(); });
+  $('grpMore').addEventListener('click', function () { grp.all = true; renderGrouper(); });
+  $('grpCancel').addEventListener('click', function () { grp = null; view = 'card'; render(); });
+  $('grpSave').addEventListener('click', function () {
+    $('grpSave').disabled = true;
+    busy(1);
+    google.script.run
+      .withSuccessHandler(groupDone)
+      .withFailureHandler(function (err) { $('grpSave').disabled = false; fail(err); })
+      .reviewGroupSave({ groupId: grp.groupId, name: $('grpName').value, category: $('grpCat').value, ids: Object.keys(grp.chosen) });
+  });
+  $('grpDelete').addEventListener('click', function () {
+    if (!confirm('Remove this group? Its transactions stay, with their category.')) return;
+    busy(1);
+    google.script.run
+      .withSuccessHandler(groupDone)
+      .withFailureHandler(fail)
+      .reviewGroupDelete(grp.groupId);
   });
 
   $('scopeMonth').addEventListener('click', function () { setScope('month'); });
