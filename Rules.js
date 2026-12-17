@@ -131,31 +131,21 @@ function accountFits_(ruleAccount, accountText) {
   return normalize_(ruleAccount).split(' ').every(function (w) { return w === '' || padded.indexOf(' ' + w + ' ') >= 0; });
 }
 
-/** How an account is named in a rule: its bank and its name, for example "Wells Fargo · CLEAR ACCESS 1234". */
+/** How an account is named in a rule: exactly as it appears in the Account column on Transactions. */
 function accountLabel_(account) {
-  const bank = bankNames_()[String(account)];
-  return bank ? bank + ' · ' + account : String(account);
+  return String(account || '').trim();
 }
 
-/** The Account dropdown: each connected bank, then each of its accounts, then accounts known only from imports. */
+/** The Account dropdown: every account on the Transactions tab, as it is written there. */
 function ruleAccountChoices_() {
-  const out = [];
-  const seen = {};
-  const add = function (v) { if (v && !seen[v]) { seen[v] = true; out.push(v); } };
-  try {
-    listItems_().forEach(function (it) {
-      add(it.name);
-      (it.accounts || []).forEach(function (a) { add(it.name + ' · ' + a); });
-    });
-  } catch (err) { /* nothing connected */ }
   const sh = SpreadsheetApp.getActive().getSheetByName(TABS.TX);
-  if (sh && sh.getLastRow() > 1) {
-    sh.getRange(2, TX.ACCOUNT, sh.getLastRow() - 1, 1).getValues().forEach(function (r) {
-      const a = String(r[0]).trim();
-      if (a && !bankNames_()[a]) add(a);
-    });
-  }
-  return out.slice(0, 450);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const seen = {};
+  sh.getRange(2, TX.ACCOUNT, sh.getLastRow() - 1, 1).getValues().forEach(function (r) {
+    const a = String(r[0]).trim();
+    if (a) seen[a] = true;
+  });
+  return Object.keys(seen).sort().slice(0, 450);
 }
 
 /** One rule as a Rules tab row, in column order. */
