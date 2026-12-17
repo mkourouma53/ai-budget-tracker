@@ -142,7 +142,7 @@ Choose **Finance > Banks > Connect Bank** and sign in through Plaid Link. Transa
 | Remove a transaction from totals | Tick **Hide**. Set Status back to Visible on Transactions to undo |
 | Link a repayment or refund | The Review card for the payment or for the expense |
 | Group a trip or event | **Add to a group** on a Review card. The group shows as one row with its transactions under it |
-| Tell one merchant apart by account | Fill in **Account** on the rule, for example the bank name or last four digits |
+| Tell one merchant apart by account | Pick the bank or account in the rule's **Account** dropdown, or choose **This merchant from this account only** when changing a category in Review |
 | Import a statement | **Finance > Import Statement** |
 | Record a pay stub | **Finance > Upload Pay Stub** |
 | Ask a question | **Ask AI** button on a month tab |

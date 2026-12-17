@@ -320,6 +320,7 @@ function transactionsEdited_(ss, sh, e) {
 
 /** A finished rule line is applied straight away to every row the owner has not decided. */
 function rulesEdited_(ss, sh, e) {
+  ruleColumns_(sh);
   const r1 = Math.max(2, e.range.getRow());
   const r2 = e.range.getLastRow();
   if (r2 < r1) return;
@@ -453,6 +454,8 @@ function renameOnMonthTabs_(ss, from, to) {
 /** Renames a category everywhere it is stored. Returns how many transactions changed. */
 function renameCategory_(ss, from, to) {
   let count = 0;
+  const rulesTab = ss.getSheetByName(TABS.RULES);
+  if (rulesTab) ruleColumns_(rulesTab);
   const swap = function (sheetName, col) {
     const s = ss.getSheetByName(sheetName);
     if (!s || s.getLastRow() < 2) return 0;

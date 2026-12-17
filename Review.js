@@ -85,6 +85,7 @@ function reviewGetQueue(month, includeReviewed) {
       desc: String(r[TX.DESC - 1]),
       amount: Number(r[TX.AMOUNT - 1]) || 0,
       account: String(r[TX.ACCOUNT - 1]),
+      accountLabel: String(r[TX.ACCOUNT - 1]) ? accountLabel_(r[TX.ACCOUNT - 1]) : '',
       category: String(r[TX.CATEGORY - 1]),
       source: String(r[TX.CAT_SOURCE - 1]),
       others: mkey ? sameMerchant[mkey] - 1 : 0
@@ -100,7 +101,8 @@ function reviewGetQueue(month, includeReviewed) {
 
 /**
  * One review action.
- * @param {{id:string, type:string, category:string, always:boolean}} a
+ * @param {{id:string, type:string, category:string, always:boolean, account:boolean}} a
+ *   account: the rule saved is for this transaction's account only
  *   type is approve, category or hide
  * @return {{note:string, months:string[]}}
  */
@@ -127,7 +129,7 @@ function reviewAct(a) {
       row[TX.CAT_SOURCE - 1] = 'Edited';
       row[TX.REVIEWED - 1] = true;
       if (a.always) {
-        const lesson = learnFromEdits_(tx, [row], 'Review');
+        const lesson = learnFromEdits_(tx, [row], 'Review', a.account === true);
         note = lesson.note;
         Object.keys(lesson.months).forEach(function (k) { months[k] = true; });
       }

@@ -126,13 +126,13 @@ function styleRules_(sh, theme) {
   const all = sh.getRange(2, 1, sh.getMaxRows() - 1, width);
   sh.setConditionalFormatRules([
     SpreadsheetApp.newConditionalFormatRule()
-      .whenFormulaSatisfied('=AND($A2<>"",$H2<>TRUE)').setRanges([all])
+      .whenFormulaSatisfied('=AND($A2<>"",$' + String.fromCharCode(64 + RULE.ACTIVE) + '2<>TRUE)').setRanges([all])
       .setFontColor('#999999').setStrikethrough(true).build(),
     SpreadsheetApp.newConditionalFormatRule()
       .whenFormulaSatisfied('=AND($A2<>"",ISEVEN(ROW()))').setRanges([all])
       .setBackground(theme.colors['Band']).build()
   ]);
-  [240, 110, 170, 90, 100, 95, 100, 70, 190].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  [220, 100, 150, 160, 80, 90, 85, 95, 60].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
 }
 
 /** Alternating white and Band backgrounds for a block of rows. */

@@ -93,9 +93,10 @@
       <label class="field" for="category">Category</label>
       <select id="category"></select>
       <div class="from" id="from"></div>
-      <label class="always" id="alwaysRow" style="display:none">
-        <input type="checkbox" id="always" checked> Always do this for this merchant
-      </label>
+      <div id="alwaysRow" style="display:none;margin:8px 0 2px">
+        <label class="field" for="always">Apply this to</label>
+        <select id="always"></select>
+      </div>
       <div class="others" id="others"></div>
       <div class="share" id="share" style="display:none"></div>
       <div id="depositRow" style="display:none;margin-top:10px">
@@ -322,7 +323,13 @@
     sel.value = it.category;
     const where = { Rule: 'a rule', Plaid: 'the bank', AI: 'AI', Default: 'the default', Edited: 'your choice' }[it.source];
     $('from').textContent = where ? 'Suggested by ' + where : '';
-    $('always').checked = true;
+    const scope = $('always');
+    scope.innerHTML = '';
+    const so = function (value, text) { const o = document.createElement('option'); o.value = value; o.textContent = text; scope.appendChild(o); };
+    so('merchant', 'This merchant on every account (saves a rule)');
+    if (it.accountLabel && it.account !== 'Cash') so('account', 'This merchant from ' + it.accountLabel + ' only (saves a rule)');
+    so('none', 'Just this transaction');
+    scope.value = 'merchant';
     $('alwaysRow').style.display = 'none';
     $('others').textContent = it.others > 0
       ? it.others + ' other ' + (it.others === 1 ? 'transaction shares' : 'transactions share') + ' this merchant'
@@ -407,7 +414,7 @@
 
   $('category').addEventListener('change', function () {
     const changed = $('category').value !== queue[index].category;
-    $('alwaysRow').style.display = changed ? 'flex' : 'none';
+    $('alwaysRow').style.display = changed ? 'block' : 'none';
     $('approve').textContent = changed ? 'Save category' : 'Approve';
   });
 
@@ -442,7 +449,7 @@
     const typed = $('dateForm').style.display !== 'none' ? $('dateInput').value : '';
     if (typed && typed !== it.iso) saveDate(typed, it);
     if (chosen !== it.category) {
-      send({ id: it.id, type: 'category', category: chosen, always: $('always').checked }, it);
+      send({ id: it.id, type: 'category', category: chosen, always: $('always').value !== 'none', account: $('always').value === 'account' }, it);
       it.category = chosen;
     } else if (!it.reviewed) {
       send({ id: it.id, type: 'approve' }, it);
