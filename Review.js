@@ -23,9 +23,12 @@ function openReview() {
  * The review queue, oldest first.
  * @param {string|null} month "2026-07", or null for every month
  * @param {boolean=} includeReviewed also list transactions already reviewed, so they can be changed
+ * @param {string=} show 'main' (all but transfers, the default), 'transfers' (moves between accounts
+ *   and card payments), 'untyped' (the category is not on Settings) or 'all'
  */
-function reviewGetQueue(month, includeReviewed) {
+function reviewGetQueue(month, includeReviewed, show) {
   requireEditor_();
+  show = show || 'main';
   const tx = readTx_();
   const typeOf = {};
   const categories = [];
@@ -58,7 +61,10 @@ function reviewGetQueue(month, includeReviewed) {
     if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
     const reviewed = r[TX.REVIEWED - 1] === true;
     if (reviewed && !includeReviewed) return;
-    if (typeOf[r[TX.CATEGORY - 1]] === 'Transfer') return;
+    const isTransfer = typeOf[r[TX.CATEGORY - 1]] === 'Transfer';
+    if (show === 'main' && isTransfer) return;
+    if (show === 'transfers' && !isTransfer) return;
+    if (show === 'untyped' && typeOf[r[TX.CATEGORY - 1]]) return;
     const key = monthKey_(d);
     if (month && key !== month) return;
     const mkey = String(r[TX.MKEY - 1]);
@@ -67,6 +73,7 @@ function reviewGetQueue(month, includeReviewed) {
     const id = String(r[TX.ID - 1]);
     items.push({
       reviewed: reviewed,
+      transfer: isTransfer,
       // 'in': money that came in and is not income, so it may be a friend paying the owner back.
       // 'out': an expense friends may have repaid.
       kind: (r[TX.CATEGORY - 1] === REPAYMENT_CATEGORY || (type !== 'Income' && amount < 0)) ? 'in'

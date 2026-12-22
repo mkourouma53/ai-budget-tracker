@@ -63,6 +63,13 @@
     <button id="scopeMonth" class="on"></button>
     <button id="scopeAll">All months</button>
   </div>
+  <label class="field" for="show">Show</label>
+  <select id="show" style="margin-bottom:8px">
+    <option value="main">Spending and income</option>
+    <option value="transfers">Transfers and card payments</option>
+    <option value="untyped">Category not on Settings</option>
+    <option value="all">Everything</option>
+  </select>
   <div class="progress">
     <span id="count"></span>
     <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button>
@@ -246,7 +253,7 @@
         render();
       })
       .withFailureHandler(function (err) { $('loading').style.display = 'none'; note(err.message || String(err), true); })
-      .reviewGetQueue(scope === 'month' ? BOOT.month : null, includeReviewed);
+      .reviewGetQueue(scope === 'month' ? BOOT.month : null, includeReviewed, $('show').value);
   }
 
   /** Moves to the next item still waiting, wrapping around. */
@@ -348,12 +355,13 @@
       link.style.display = 'none';
     }
     const gb = $('groupBtn');
-    const groupable = it.amount >= 0 && it.kind !== 'in' && income.indexOf(it.category) < 0;
+    const groupable = !it.transfer && it.amount >= 0 && it.kind !== 'in' && income.indexOf(it.category) < 0;
     gb.style.display = groupable ? 'block' : 'none';
     gb.textContent = it.group ? 'Group · ' + it.group : 'Add to a group';
     // Money that came in and is not income yet: one question settles it.
     const dep = $('deposit');
-    $('depositRow').style.display = it.kind === 'in' ? 'block' : 'none';
+    // A card payment or a move between accounts is not a deposit to ask about.
+    $('depositRow').style.display = it.kind === 'in' && !it.transfer ? 'block' : 'none';
     if (it.kind === 'in') {
       dep.innerHTML = '';
       const opt = function (value, text) { const o = document.createElement('option'); o.value = value; o.textContent = text; dep.appendChild(o); };
@@ -492,6 +500,7 @@
     render();
   });
   $('toggleView').addEventListener('click', function () { view = view === 'list' ? 'card' : 'list'; render(); });
+  $('show').addEventListener('change', function () { note(''); flush(); load(); });
   $('toggleReviewed').addEventListener('click', function () {
     includeReviewed = !includeReviewed;
     flush();
