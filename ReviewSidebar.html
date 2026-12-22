@@ -65,8 +65,11 @@
   </div>
   <div class="progress">
     <span id="count"></span>
-    <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button>
-      <button class="link" id="toggleAll" style="margin-left:8px">Show all transactions</button></span>
+    <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button></span>
+  </div>
+  <div class="progress" id="shows">
+    <button class="link" id="showReviewed">Show reviewed</button>
+    <button class="link" id="showTransactions">Show transactions</button>
   </div>
 
   <div id="loading" class="empty">Loading…</div>
@@ -186,7 +189,7 @@
   }, 6000);
 
   let scope = BOOT.month ? 'month' : 'all';
-  let showAll = false;      // every transaction: also reviewed ones, transfers and card payments
+  let show = '';            // '' normal, 'reviewed' all reviewed, 'transactions' all waiting with transfers and card payments
   let queue = [];           // each item gains .done once acted on
   let categories = [];
   let income = [];
@@ -242,11 +245,11 @@
         if (keepId) queue.forEach(function (it, i) { if (it.id === keepId) index = i; });
         $('loading').style.display = 'none';
         // A long queue, or one with reviewed rows in it, opens as a list so any transaction can be picked directly.
-        view = (!keepId && (queue.length > 8 || showAll)) ? 'list' : 'card';
+        view = (!keepId && (queue.length > 8 || show)) ? 'list' : 'card';
         render();
       })
       .withFailureHandler(function (err) { $('loading').style.display = 'none'; note(err.message || String(err), true); })
-      .reviewGetQueue(scope === 'month' ? BOOT.month : null, showAll);
+      .reviewGetQueue(scope === 'month' ? BOOT.month : null, show);
   }
 
   /** Moves to the next item still waiting, wrapping around. */
@@ -262,14 +265,15 @@
     const remaining = open();
     ['card', 'list', 'picker', 'grouper', 'done'].forEach(function (id) { $(id).style.display = 'none'; });
     const aside = view === 'picker' || view === 'grouper';
-    $('count').textContent = waiting.length ? waiting.length + ' to review' : (showAll ? 'Nothing waiting' : '');
+    $('count').textContent = waiting.length ? waiting.length + ' to review' : (show === 'reviewed' && remaining.length ? remaining.length + ' reviewed' : '');
     $('toggleView').textContent = !remaining.length || aside ? '' : (view === 'list' ? 'One at a time' : 'Show list');
-    $('toggleAll').textContent = showAll ? 'Show waiting only' : 'Show all transactions';
-    $('toggleAll').style.display = aside ? 'none' : 'inline';
+    $('showReviewed').textContent = show === 'reviewed' ? 'Hide reviewed' : 'Show reviewed';
+    $('showTransactions').textContent = show === 'transactions' ? 'Hide transactions' : 'Show transactions';
+    $('shows').style.display = aside ? 'none' : 'flex';
     $('approveAll').style.display = (waiting.length > 1 && !aside) ? 'block' : 'none';
     if (!remaining.length) {
       $('done').style.display = 'block';
-      $('doneText').textContent = queue.length ? 'You reviewed everything in this queue.' : 'Nothing is waiting for review.';
+      $('doneText').textContent = queue.length ? 'You reviewed everything in this queue.' : (show === 'reviewed' ? 'Nothing has been reviewed here yet.' : 'Nothing is waiting for review.');
       if (pending === 0) flush();
       return;
     }
@@ -493,11 +497,15 @@
     render();
   });
   $('toggleView').addEventListener('click', function () { view = view === 'list' ? 'card' : 'list'; render(); });
-  $('toggleAll').addEventListener('click', function () {
-    showAll = !showAll;
+  // One at a time: clicking the one that is on goes back to the normal review.
+  function setShow(next) {
+    show = show === next ? '' : next;
+    note('');
     flush();
     load();
-  });
+  }
+  $('showReviewed').addEventListener('click', function () { setShow('reviewed'); });
+  $('showTransactions').addEventListener('click', function () { setShow('transactions'); });
 
   $('approveAll').addEventListener('click', function () {
     const rest = left();

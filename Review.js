@@ -22,9 +22,10 @@ function openReview() {
 /**
  * The review queue, oldest first.
  * @param {string|null} month "2026-07", or null for every month
- * @param {boolean=} showAll every transaction: also those already reviewed, transfers and card payments
+ * @param {string=} show '' for the normal queue: waiting, without transfers and card payments.
+ *   'transactions' for everything waiting, those included. 'reviewed' for everything already reviewed.
  */
-function reviewGetQueue(month, showAll) {
+function reviewGetQueue(month, show) {
   requireEditor_();
   const tx = readTx_();
   const typeOf = {};
@@ -57,9 +58,9 @@ function reviewGetQueue(month, showAll) {
     if (!(d instanceof Date) || isGroupRow_(r)) return;
     if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
     const reviewed = r[TX.REVIEWED - 1] === true;
-    if (reviewed && !showAll) return;
+    if (reviewed !== (show === 'reviewed')) return;
     const isTransfer = typeOf[r[TX.CATEGORY - 1]] === 'Transfer';
-    if (isTransfer && !showAll) return;
+    if (isTransfer && !show) return;
     const key = monthKey_(d);
     if (month && key !== month) return;
     const mkey = String(r[TX.MKEY - 1]);
