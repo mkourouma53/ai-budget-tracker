@@ -63,17 +63,10 @@
     <button id="scopeMonth" class="on"></button>
     <button id="scopeAll">All months</button>
   </div>
-  <label class="field" for="show">Show</label>
-  <select id="show" style="margin-bottom:8px">
-    <option value="main">Spending and income</option>
-    <option value="transfers">Transfers and card payments</option>
-    <option value="untyped">Category not on Settings</option>
-    <option value="all">Everything</option>
-  </select>
   <div class="progress">
     <span id="count"></span>
     <span><span class="saving" id="saving"></span> <button class="link" id="toggleView"></button>
-      <button class="link" id="toggleReviewed" style="margin-left:8px">Show reviewed</button></span>
+      <button class="link" id="toggleAll" style="margin-left:8px">Show all transactions</button></span>
   </div>
 
   <div id="loading" class="empty">Loading…</div>
@@ -193,7 +186,7 @@
   }, 6000);
 
   let scope = BOOT.month ? 'month' : 'all';
-  let includeReviewed = false;   // also list transactions already reviewed, so they can be changed
+  let showAll = false;      // every transaction: also reviewed ones, transfers and card payments
   let queue = [];           // each item gains .done once acted on
   let categories = [];
   let income = [];
@@ -249,11 +242,11 @@
         if (keepId) queue.forEach(function (it, i) { if (it.id === keepId) index = i; });
         $('loading').style.display = 'none';
         // A long queue, or one with reviewed rows in it, opens as a list so any transaction can be picked directly.
-        view = (!keepId && (queue.length > 8 || includeReviewed)) ? 'list' : 'card';
+        view = (!keepId && (queue.length > 8 || showAll)) ? 'list' : 'card';
         render();
       })
       .withFailureHandler(function (err) { $('loading').style.display = 'none'; note(err.message || String(err), true); })
-      .reviewGetQueue(scope === 'month' ? BOOT.month : null, includeReviewed, $('show').value);
+      .reviewGetQueue(scope === 'month' ? BOOT.month : null, showAll);
   }
 
   /** Moves to the next item still waiting, wrapping around. */
@@ -269,10 +262,10 @@
     const remaining = open();
     ['card', 'list', 'picker', 'grouper', 'done'].forEach(function (id) { $(id).style.display = 'none'; });
     const aside = view === 'picker' || view === 'grouper';
-    $('count').textContent = waiting.length ? waiting.length + ' to review' : (includeReviewed ? 'Nothing waiting' : '');
+    $('count').textContent = waiting.length ? waiting.length + ' to review' : (showAll ? 'Nothing waiting' : '');
     $('toggleView').textContent = !remaining.length || aside ? '' : (view === 'list' ? 'One at a time' : 'Show list');
-    $('toggleReviewed').textContent = includeReviewed ? 'Hide reviewed' : 'Show reviewed';
-    $('toggleReviewed').style.display = aside ? 'none' : 'inline';
+    $('toggleAll').textContent = showAll ? 'Show waiting only' : 'Show all transactions';
+    $('toggleAll').style.display = aside ? 'none' : 'inline';
     $('approveAll').style.display = (waiting.length > 1 && !aside) ? 'block' : 'none';
     if (!remaining.length) {
       $('done').style.display = 'block';
@@ -500,9 +493,8 @@
     render();
   });
   $('toggleView').addEventListener('click', function () { view = view === 'list' ? 'card' : 'list'; render(); });
-  $('show').addEventListener('change', function () { note(''); flush(); load(); });
-  $('toggleReviewed').addEventListener('click', function () {
-    includeReviewed = !includeReviewed;
+  $('toggleAll').addEventListener('click', function () {
+    showAll = !showAll;
     flush();
     load();
   });

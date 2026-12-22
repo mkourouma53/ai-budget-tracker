@@ -22,13 +22,10 @@ function openReview() {
 /**
  * The review queue, oldest first.
  * @param {string|null} month "2026-07", or null for every month
- * @param {boolean=} includeReviewed also list transactions already reviewed, so they can be changed
- * @param {string=} show 'main' (all but transfers, the default), 'transfers' (moves between accounts
- *   and card payments), 'untyped' (the category is not on Settings) or 'all'
+ * @param {boolean=} showAll every transaction: also those already reviewed, transfers and card payments
  */
-function reviewGetQueue(month, includeReviewed, show) {
+function reviewGetQueue(month, showAll) {
   requireEditor_();
-  show = show || 'main';
   const tx = readTx_();
   const typeOf = {};
   const categories = [];
@@ -60,11 +57,9 @@ function reviewGetQueue(month, includeReviewed, show) {
     if (!(d instanceof Date) || isGroupRow_(r)) return;
     if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
     const reviewed = r[TX.REVIEWED - 1] === true;
-    if (reviewed && !includeReviewed) return;
+    if (reviewed && !showAll) return;
     const isTransfer = typeOf[r[TX.CATEGORY - 1]] === 'Transfer';
-    if (show === 'main' && isTransfer) return;
-    if (show === 'transfers' && !isTransfer) return;
-    if (show === 'untyped' && typeOf[r[TX.CATEGORY - 1]]) return;
+    if (isTransfer && !showAll) return;
     const key = monthKey_(d);
     if (month && key !== month) return;
     const mkey = String(r[TX.MKEY - 1]);

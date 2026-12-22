@@ -136,7 +136,7 @@ Choose **Finance > Banks > Connect Bank** and sign in through Plaid Link. Transa
 | --- | --- |
 | Start a month | **Finance > New Month** |
 | Check new transactions | **Review** button on a month tab |
-| Review transfers and card payments | The **Show** dropdown in Review. They stay out of every total unless their category is changed |
+| Review transfers and card payments | **Show all transactions** in Review, which also lists ones already reviewed. They stay out of every total unless their category is changed |
 | Fix a category | The Category dropdown on the month tab's list |
 | Add a cash purchase | The blank lines under the month tab's list |
 | Fix a wrong date | Edit it on Transactions, a month tab's list, or the Review card. The new date stays through bank syncs, and **Use bank date** on the Review card undoes it |
