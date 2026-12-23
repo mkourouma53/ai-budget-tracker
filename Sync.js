@@ -56,7 +56,7 @@ function syncPending() {
 /** Asks for a sync of one bank a moment from now. Safe to call many times. */
 function queueSync_(itemId) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  lock.waitLock(30000);
   try {
     const props = PropertiesService.getScriptProperties();
     let ids = [];

@@ -30,6 +30,10 @@ function isPersonToPerson_(text, words) {
  */
 function reviewCandidates(id) {
   requireEditor_();
+  return reviewCandidates_(id);
+}
+
+function reviewCandidates_(id) {
   const tx = readTx_();
   const row = txById_(tx)[String(id)];
   if (!row) throw new Error('That transaction is no longer on the Transactions tab.');
@@ -138,6 +142,10 @@ function reviewCandidates(id) {
  */
 function reviewLink(a) {
   requireEditor_();
+  return reviewLink_(a);
+}
+
+function reviewLink_(a) {
   return withLock_(function () {
     const tx = readTx_();
     const byId = txById_(tx);
@@ -197,6 +205,10 @@ function reviewLink(a) {
 /** Undoes a link: the repayment goes back to the Repayment category, unreviewed. */
 function reviewUnlink(id) {
   requireEditor_();
+  return reviewUnlink_(id);
+}
+
+function reviewUnlink_(id) {
   return withLock_(function () {
     const tx = readTx_();
     const r = txById_(tx)[String(id)];

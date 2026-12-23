@@ -76,6 +76,10 @@ function tidyGroups_(tx) {
  */
 function reviewGroupOptions(picked) {
   requireEditor_();
+  return reviewGroupOptions_(picked);
+}
+
+function reviewGroupOptions_(picked) {
   const tx = readTx_();
   const byId = txById_(tx);
   const ids = [].concat(picked).map(String).filter(function (id) { return byId[id]; });
@@ -153,6 +157,10 @@ function reviewGroupOptions(picked) {
  */
 function reviewGroupSave(a) {
   requireEditor_();
+  return reviewGroupSave_(a);
+}
+
+function reviewGroupSave_(a) {
   return withLock_(function () {
     const name = String(a.name || '').trim();
     const category = String(a.category || '').trim();
@@ -233,6 +241,10 @@ function reviewGroupSave(a) {
 /** Removes a group. Its transactions stay, with their category. Repayments linked to the group go back to Repayment, unreviewed. */
 function reviewGroupDelete(groupId) {
   requireEditor_();
+  return reviewGroupDelete_(groupId);
+}
+
+function reviewGroupDelete_(groupId) {
   return withLock_(function () {
     const tx = readTx_();
     const byId = txById_(tx);

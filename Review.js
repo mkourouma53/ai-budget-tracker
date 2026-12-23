@@ -27,6 +27,10 @@ function openReview() {
  */
 function reviewGetQueue(month, show) {
   requireEditor_();
+  return reviewGetQueue_(month, show);
+}
+
+function reviewGetQueue_(month, show) {
   const tx = readTx_();
   const typeOf = {};
   const categories = [];
@@ -36,6 +40,30 @@ function reviewGetQueue(month, show) {
     if (k.active) categories.push(k.name);
     if (k.active && k.type === 'Income') income.push(k.name);
   });
+  const itemOf = reviewItemMaker_(tx, typeOf);
+  const items = [];
+  tx.rows.forEach(function (r) {
+    const d = r[TX.DATE - 1];
+    if (!(d instanceof Date) || isGroupRow_(r)) return;
+    if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
+    const reviewed = r[TX.REVIEWED - 1] === true;
+    if (reviewed !== (show === 'reviewed')) return;
+    const isTransfer = typeOf[r[TX.CATEGORY - 1]] === 'Transfer';
+    if (isTransfer && !show) return;
+    const key = monthKey_(d);
+    if (month && key !== month) return;
+    items.push(itemOf(r));
+  });
+  // Waiting rows first, oldest first; already reviewed ones after them, newest first.
+  items.sort(function (a, b) {
+    if (a.reviewed !== b.reviewed) return a.reviewed ? 1 : -1;
+    return a.reviewed ? b.time - a.time : a.time - b.time;
+  });
+  return { items: items, categories: categories, income: income, transfer: TRANSFER_CATEGORY };
+}
+
+/** Returns a function that describes one transaction the way a review card needs it. */
+function reviewItemMaker_(tx, typeOf) {
   const sameMerchant = {};
   tx.rows.forEach(function (r) {
     const key = String(r[TX.MKEY - 1]);
@@ -52,34 +80,26 @@ function reviewGetQueue(month, show) {
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const locks = dateLocks_();
   const byId = txById_(tx);
-  const items = [];
-  tx.rows.forEach(function (r) {
+  return function (r) {
     const d = r[TX.DATE - 1];
-    if (!(d instanceof Date) || isGroupRow_(r)) return;
-    if (r[TX.STATUS - 1] === STATUS.HIDDEN) return;
-    const reviewed = r[TX.REVIEWED - 1] === true;
-    if (reviewed !== (show === 'reviewed')) return;
-    const isTransfer = typeOf[r[TX.CATEGORY - 1]] === 'Transfer';
-    if (isTransfer && !show) return;
-    const key = monthKey_(d);
-    if (month && key !== month) return;
     const mkey = String(r[TX.MKEY - 1]);
     const amount = Number(r[TX.AMOUNT - 1]) || 0;
     const type = typeOf[r[TX.CATEGORY - 1]];
     const id = String(r[TX.ID - 1]);
-    items.push({
-      reviewed: reviewed,
-      transfer: isTransfer,
+    const group = groupOf_(byId, r);
+    return {
+      reviewed: r[TX.REVIEWED - 1] === true,
+      transfer: type === 'Transfer',
       // 'in': money that came in and is not income, so it may be a friend paying the owner back.
       // 'out': an expense friends may have repaid.
       kind: (r[TX.CATEGORY - 1] === REPAYMENT_CATEGORY || (type !== 'Income' && amount < 0)) ? 'in'
         : (type === 'Expenses' && amount > 0 ? 'out' : ''),
-      linked: String(r[TX.LINKED - 1]) !== '' && !groupOf_(byId, r),
-      group: groupOf_(byId, r) ? String(groupOf_(byId, r)[TX.DESC - 1]) : '',
+      linked: String(r[TX.LINKED - 1]) !== '' && !group,
+      group: group ? String(group[TX.DESC - 1]) : '',
       repaid: repaid[id] || null,
       id: String(r[TX.ID - 1]),
       time: d.getTime(),
-      month: key,
+      month: monthKey_(d),
       date: Utilities.formatDate(d, tz, 'EEE, MMM d, yyyy'),
       iso: ymd_(d),
       // The date can be changed on bank and statement rows, and then sticks through syncs.
@@ -92,14 +112,8 @@ function reviewGetQueue(month, show) {
       category: String(r[TX.CATEGORY - 1]),
       source: String(r[TX.CAT_SOURCE - 1]),
       others: mkey ? sameMerchant[mkey] - 1 : 0
-    });
-  });
-  // Waiting rows first, oldest first; already reviewed ones after them, newest first.
-  items.sort(function (a, b) {
-    if (a.reviewed !== b.reviewed) return a.reviewed ? 1 : -1;
-    return a.reviewed ? b.time - a.time : a.time - b.time;
-  });
-  return { items: items, categories: categories, income: income, transfer: TRANSFER_CATEGORY };
+    };
+  };
 }
 
 /**
@@ -111,6 +125,10 @@ function reviewGetQueue(month, show) {
  */
 function reviewAct(a) {
   requireEditor_();
+  return reviewAct_(a);
+}
+
+function reviewAct_(a) {
   return withLock_(function () {
     const tx = readTx_();
     const row = txById_(tx)[String(a.id)];
@@ -154,6 +172,10 @@ function reviewAct(a) {
  */
 function reviewSetDate(id, iso) {
   requireEditor_();
+  return reviewSetDate_(id, iso);
+}
+
+function reviewSetDate_(id, iso) {
   return withLock_(function () {
     const tx = readTx_();
     const row = txById_(tx)[String(id)];
@@ -193,6 +215,10 @@ function reviewSetDate(id, iso) {
 /** Approve All Remaining: ticks Reviewed on every id, keeping each category. */
 function reviewApproveAll(ids) {
   requireEditor_();
+  return reviewApproveAll_(ids);
+}
+
+function reviewApproveAll_(ids) {
   return withLock_(function () {
     const want = {};
     (ids || []).forEach(function (id) { want[String(id)] = true; });

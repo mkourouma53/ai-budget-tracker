@@ -622,31 +622,15 @@ function buildMonthCharts_(sh, theme, plan, expenseCount, bands) {
 }
 
 /**
- * Rewrites the transaction list from Transactions: this month's Visible rows
- * except Transfers, oldest first, with linked repayments under their expense.
- * Rows half typed in the add area are kept.
+ * What a month's list shows, in order: Visible rows except Transfers, oldest
+ * first, with linked repayments under their expense and members under their group.
+ * @return {Array<{row:Array, depth:number, date:Date, amount:number}>}
  */
-function refreshMonthList_(sh, meta, tx, typeOf, theme) {
-  const L = LAYOUT;
-  const ss = SpreadsheetApp.getActive();
-  tx = tx || readTx_();
-  theme = theme || readTheme_();
-  if (!typeOf) {
-    typeOf = {};
-    readCategories_().forEach(function (k) { typeOf[k.name] = k.type; });
-  }
-  const c = theme.colors;
-  const first = meta.list.first;
-  const W = L.LIST.WIDTH;
-
-  // What is half typed in the add area right now
-  const oldAdd = sh.getRange(meta.add.first, L.LEFT_COL, L.ADD_ROWS, W).getValues()
-    .filter(function (r) { return r[0] !== '' || r[1] !== '' || r[2] !== '' || r[3] !== ''; });
-
+function monthListRows_(tx, month, typeOf) {
   // This month's rows. Group header rows are added below, once for each group with something this month.
   const mine = tx.rows.filter(function (r) {
     const d = r[TX.DATE - 1];
-    return d instanceof Date && monthKey_(d) === meta.month && !isGroupRow_(r) &&
+    return d instanceof Date && monthKey_(d) === month && !isGroupRow_(r) &&
       r[TX.STATUS - 1] !== STATUS.HIDDEN && typeOf[r[TX.CATEGORY - 1]] !== 'Transfer';
   });
   const byId = txById_(tx);
@@ -686,30 +670,58 @@ function refreshMonthList_(sh, meta, tx, typeOf, theme) {
   const byDate = function (a, b) { return dateOf(a) - dateOf(b); };
   parents.sort(byDate);
 
+  const out = [];
+  const walk = function (r, depth) {
+    // A group's header shows this month's part of it: members less what was repaid.
+    out.push({ row: r, depth: depth, date: dateOf(r), amount: isGroupRow_(r) ? groupNet_(tx, String(r[TX.ID - 1]), month) : r[TX.AMOUNT - 1] });
+    (children[String(r[TX.ID - 1])] || []).sort(byDate).forEach(function (k) { walk(k, Math.min(depth + 1, 2)); });
+  };
+  parents.forEach(function (r) { walk(r, 0); });
+  return out;
+}
+
+/**
+ * Rewrites the transaction list from Transactions: this month's Visible rows
+ * except Transfers, oldest first, with linked repayments under their expense.
+ * Rows half typed in the add area are kept.
+ */
+function refreshMonthList_(sh, meta, tx, typeOf, theme) {
+  const L = LAYOUT;
+  const ss = SpreadsheetApp.getActive();
+  tx = tx || readTx_();
+  theme = theme || readTheme_();
+  if (!typeOf) {
+    typeOf = {};
+    readCategories_().forEach(function (k) { typeOf[k.name] = k.type; });
+  }
+  const c = theme.colors;
+  const first = meta.list.first;
+  const W = L.LIST.WIDTH;
+
+  // What is half typed in the add area right now
+  const oldAdd = sh.getRange(meta.add.first, L.LEFT_COL, L.ADD_ROWS, W).getValues()
+    .filter(function (r) { return r[0] !== '' || r[1] !== '' || r[2] !== '' || r[3] !== ''; });
+
+  const lines = monthListRows_(tx, meta.month, typeOf);
+
   const ids = [];
   const values = [];
   const bgs = [];
   const descFormats = [];
   const amountColors = [];
   const weights = [];
-  const push = function (r, depth) {
+  lines.forEach(function (line) {
+    const r = line.row;
     const group = isGroupRow_(r);
     const unreviewed = !group && r[TX.REVIEWED - 1] !== true;
     const bg = unreviewed ? c['Unreviewed'] : (group ? c['Table Header'] : (values.length % 2 ? c['Band'] : '#FFFFFF'));
-    // A group's header shows this month's part of it: members less what was repaid.
-    const amount = group ? groupNet_(tx, String(r[TX.ID - 1]), meta.month) : r[TX.AMOUNT - 1];
     ids.push([String(r[TX.ID - 1])]);
-    values.push([dateOf(r), r[TX.DESC - 1], r[TX.CATEGORY - 1], amount, false]);
+    values.push([line.date, r[TX.DESC - 1], r[TX.CATEGORY - 1], line.amount, false]);
     bgs.push([bg, bg, bg, bg, bg]);
-    descFormats.push([depth === 0 ? '@' : (depth === 1 ? '"      ↳ "@' : '"             ↳ "@')]);
-    amountColors.push([Number(amount) < 0 ? c['Negative Text'] : '#000000']);
+    descFormats.push([line.depth === 0 ? '@' : (line.depth === 1 ? '"      ↳ "@' : '"             ↳ "@')]);
+    amountColors.push([Number(line.amount) < 0 ? c['Negative Text'] : '#000000']);
     weights.push([group ? 'bold' : 'normal']);
-  };
-  const walk = function (r, depth) {
-    push(r, depth);
-    (children[String(r[TX.ID - 1])] || []).sort(byDate).forEach(function (k) { walk(k, Math.min(depth + 1, 2)); });
-  };
-  parents.forEach(function (r) { walk(r, 0); });
+  });
 
   // Clear the old list and add area, then write the new one.
   const n = values.length;

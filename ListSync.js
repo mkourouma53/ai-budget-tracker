@@ -26,10 +26,23 @@ function handleEdit(e) {
   }
 }
 
+let LOCKED = false;
+
+/**
+ * Runs fn while nothing else can write: not another edit, not a sync, not the
+ * phone app. It is the script lock because a document lock does not exist in
+ * the web app, and because syncs hold the script lock too. A call inside
+ * another one joins it, so the lock is only given up when the outer one ends.
+ */
 function withLock_(fn) {
-  const lock = LockService.getDocumentLock();
-  if (!lock.tryLock(20000)) throw new Error('The workbook is busy. Try again in a moment.');
-  try { return fn(); } finally { lock.releaseLock(); }
+  if (LOCKED) return fn();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) throw new Error('The workbook is busy. Try again in a moment.');
+  LOCKED = true;
+  try { return fn(); } finally {
+    LOCKED = false;
+    try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); }   // the next one must read what this one wrote
+  }
 }
 
 // ---------------------------------------------------------------- Month tab
@@ -87,91 +100,91 @@ function listEdited_(ss, sh, meta, rowA, rowB) {
     const tx = readTx_();
     const byId = txById_(tx);
     const typeOf = categoryTypes_();
-    let changed = 0;
-    let reverted = 0;
-    let hidden = 0;
-    let groupKept = 0;
-    const recategorized = [];
     const months = {};
     months[meta.month] = true;
+    const done = { changed: 0, reverted: 0, hidden: 0, groupKept: 0, recategorized: [] };
 
     edited.forEach(function (v) {
       const row = byId[String(v[0])];
       if (!row) return;                       // not a known row: the rewrite below removes it
-      const manual = row[TX.SOURCE - 1] === 'Manual';
-      const date = v[1];
-      const desc = String(v[2]).trim();
-      const category = String(v[3]).trim();
-      const amount = v[4];
-      const hide = v[5] === true;
-
-      // A group's header row: its name, category and Hide can change. Its date and amount are worked out.
-      if (isGroupRow_(row)) {
-        if (desc && desc !== String(row[TX.DESC - 1])) { row[TX.DESC - 1] = desc; changed++; }
-        if (category && category !== String(row[TX.CATEGORY - 1])) {
-          setCategory_(row, category, typeOf);         // its members follow when it is written
-          changed++;
-        }
-        if (hide) {
-          const gid = String(row[TX.ID - 1]);
-          row[TX.STATUS - 1] = STATUS.HIDDEN;
-          tx.rows.forEach(function (r) {
-            if (String(r[TX.LINKED - 1]) !== gid) return;
-            r[TX.STATUS - 1] = STATUS.HIDDEN;
-            const d = r[TX.DATE - 1];
-            if (d instanceof Date) months[monthKey_(d)] = true;
-          });
-          hidden++;
-          changed++;
-        }
-        return;
-      }
-      const inGroup = groupOf_(byId, row);
-
-      const oldDate = row[TX.DATE - 1];
-      if (!(date instanceof Date) || !(oldDate instanceof Date) || date.getTime() !== oldDate.getTime()) {
-        if ((manual || datesCanLock_(row)) && date instanceof Date) {
-          // A bank or statement row keeps this date through later syncs.
-          if (!manual) lockDate_(String(row[TX.ID - 1]), date, oldDate);
-          row[TX.DATE - 1] = date;
-          months[monthKey_(date)] = true;
-          changed++;
-        } else reverted++;
-      }
-      if (amount !== row[TX.AMOUNT - 1]) {
-        if (manual && typeof amount === 'number') { row[TX.AMOUNT - 1] = amount; changed++; }
-        else reverted++;
-      }
-      if (desc && desc !== String(row[TX.DESC - 1])) { row[TX.DESC - 1] = desc; changed++; }
-      if (category && category !== String(row[TX.CATEGORY - 1])) {
-        if (inGroup) groupKept++;
-        else {
-          setCategory_(row, category, typeOf);
-          row[TX.CAT_SOURCE - 1] = 'Edited';
-          row[TX.REVIEWED - 1] = true;
-          recategorized.push(row);
-          changed++;
-        }
-      }
-      if (hide) { row[TX.STATUS - 1] = STATUS.HIDDEN; hidden++; changed++; }
+      applyRowEdit_({ tx: tx, byId: byId, typeOf: typeOf, months: months, done: done }, row,
+        { date: v[1], desc: String(v[2]).trim(), category: String(v[3]).trim(), amount: v[4], hide: v[5] === true });
     });
 
     let learned = '';
-    if (recategorized.length) {
-      const lesson = learnFromEdits_(tx, recategorized, 'Edit');
+    if (done.recategorized.length) {
+      const lesson = learnFromEdits_(tx, done.recategorized, 'Edit');
       learned = lesson.note;
       Object.keys(lesson.months).forEach(function (k) { months[k] = true; });
     }
-    if (changed) writeTx_(tx);
+    if (done.changed) writeTx_(tx);
     refreshMonthLists_(months, tx);
 
     const notes = [];
-    if (reverted) notes.push('Amounts come from the bank and were put back. Only rows you added by hand can change them. Dates can be changed and stay put through syncs.');
-    if (hidden) notes.push(hidden + ' hidden. Set Status back to Visible on Transactions to restore.');
-    if (groupKept) notes.push('Transactions in a group take the group\'s category. Change it on the group\'s row, or take the transaction out of the group in Review.');
+    if (done.reverted) notes.push('Amounts come from the bank and were put back. Only rows you added by hand can change them. Dates can be changed and stay put through syncs.');
+    if (done.hidden) notes.push(done.hidden + ' hidden. Set Status back to Visible on Transactions to restore.');
+    if (done.groupKept) notes.push('Transactions in a group take the group\'s category. Change it on the group\'s row, or take the transaction out of the group in Review.');
     if (learned) notes.push(learned);
     if (notes.length) ss.toast(notes.join(' '), 'Finance', 8);
   });
+}
+
+/**
+ * Applies what one line of a month list now says to its transaction, in
+ * memory. Counts what happened in ctx.done; the caller learns and writes.
+ * @param {{date:Date, desc:string, category:string, amount:number, hide:boolean}} v
+ */
+function applyRowEdit_(ctx, row, v) {
+  const done = ctx.done;
+  // A group's header row: its name, category and Hide can change. Its date and amount are worked out.
+  if (isGroupRow_(row)) {
+    if (v.desc && v.desc !== String(row[TX.DESC - 1])) { row[TX.DESC - 1] = v.desc; done.changed++; }
+    if (v.category && v.category !== String(row[TX.CATEGORY - 1])) {
+      setCategory_(row, v.category, ctx.typeOf);         // its members follow when it is written
+      done.changed++;
+    }
+    if (v.hide) {
+      const gid = String(row[TX.ID - 1]);
+      row[TX.STATUS - 1] = STATUS.HIDDEN;
+      ctx.tx.rows.forEach(function (r) {
+        if (String(r[TX.LINKED - 1]) !== gid) return;
+        r[TX.STATUS - 1] = STATUS.HIDDEN;
+        const d = r[TX.DATE - 1];
+        if (d instanceof Date) ctx.months[monthKey_(d)] = true;
+      });
+      done.hidden++;
+      done.changed++;
+    }
+    return;
+  }
+  const manual = row[TX.SOURCE - 1] === 'Manual';
+  const inGroup = groupOf_(ctx.byId, row);
+  const oldDate = row[TX.DATE - 1];
+  if (!(v.date instanceof Date) || !(oldDate instanceof Date) || v.date.getTime() !== oldDate.getTime()) {
+    if ((manual || datesCanLock_(row)) && v.date instanceof Date) {
+      // A bank or statement row keeps this date through later syncs.
+      if (!manual) lockDate_(String(row[TX.ID - 1]), v.date, oldDate);
+      row[TX.DATE - 1] = v.date;
+      ctx.months[monthKey_(v.date)] = true;
+      done.changed++;
+    } else done.reverted++;
+  }
+  if (v.amount !== row[TX.AMOUNT - 1]) {
+    if (manual && typeof v.amount === 'number') { row[TX.AMOUNT - 1] = v.amount; done.changed++; }
+    else done.reverted++;
+  }
+  if (v.desc && v.desc !== String(row[TX.DESC - 1])) { row[TX.DESC - 1] = v.desc; done.changed++; }
+  if (v.category && v.category !== String(row[TX.CATEGORY - 1])) {
+    if (inGroup) done.groupKept++;
+    else {
+      setCategory_(row, v.category, ctx.typeOf);
+      row[TX.CAT_SOURCE - 1] = 'Edited';
+      row[TX.REVIEWED - 1] = true;
+      done.recategorized.push(row);
+      done.changed++;
+    }
+  }
+  if (v.hide) { row[TX.STATUS - 1] = STATUS.HIDDEN; done.hidden++; done.changed++; }
 }
 
 /** A line in the add area is complete once Date, Description and Amount are filled in. */
@@ -193,22 +206,7 @@ function addRowsEdited_(ss, sh, meta) {
     let elsewhere = 0;
     ready.forEach(function (i) {
       const v = values[i];
-      const desc = String(v[1]).trim();
-      let category = String(v[2]).trim();
-      let source = 'Edited';
-      let status = v[4] === true ? STATUS.HIDDEN : STATUS.VISIBLE;
-      if (!category) {
-        const hit = matchRules_(rules, desc, '', 'Cash');
-        category = hit ? hit.category : DEFAULT_CATEGORY;
-        source = hit ? 'Rule' : 'Default';
-        if (hit && hit.hide) status = STATUS.HIDDEN;
-      }
-      // A repayment typed by hand offsets spending, and waits in Review so it can be linked to its expense.
-      const repayment = category === REPAYMENT_CATEGORY;
-      tx.rows.push(newTxRow_({
-        DATE: v[0], DESC: desc, AMOUNT: repayment ? -Math.abs(v[3]) : v[3], CATEGORY: category, STATUS: status,
-        REVIEWED: !repayment, ACCOUNT: 'Cash', SOURCE: 'Manual', CAT_SOURCE: source, PENDING: 'No'
-      }));
+      tx.rows.push(manualRow_(rules, { date: v[0], desc: String(v[1]).trim(), category: String(v[2]).trim(), amount: v[3], hide: v[4] === true }));
       const key = monthKey_(v[0]);
       if (key !== meta.month) elsewhere++;
       months[key] = true;
@@ -220,6 +218,25 @@ function addRowsEdited_(ss, sh, meta) {
     let msg = ready.length + (ready.length === 1 ? ' transaction added.' : ' transactions added.');
     if (elsewhere) msg += ' ' + elsewhere + ' dated in another month went to that month.';
     ss.toast(msg, 'Finance', 5);
+  });
+}
+
+/** A transaction typed by hand. Without a category the rules pick one. */
+function manualRow_(rules, v) {
+  let category = v.category;
+  let source = 'Edited';
+  let status = v.hide ? STATUS.HIDDEN : STATUS.VISIBLE;
+  if (!category) {
+    const hit = matchRules_(rules, v.desc, '', 'Cash');
+    category = hit ? hit.category : DEFAULT_CATEGORY;
+    source = hit ? 'Rule' : 'Default';
+    if (hit && hit.hide) status = STATUS.HIDDEN;
+  }
+  // A repayment typed by hand offsets spending, and waits in Review so it can be linked to its expense.
+  const repayment = category === REPAYMENT_CATEGORY;
+  return newTxRow_({
+    ID: v.id || '', DATE: v.date, DESC: v.desc, AMOUNT: repayment ? -Math.abs(v.amount) : v.amount, CATEGORY: category, STATUS: status,
+    REVIEWED: !repayment, ACCOUNT: 'Cash', SOURCE: 'Manual', CAT_SOURCE: source, PENDING: 'No'
   });
 }
 
