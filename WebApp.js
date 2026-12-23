@@ -1,6 +1,6 @@
 /**
  * The web app. doGet serves the page that opens Plaid Link, and only with a
- * valid one time code. doPost receives Plaid webhooks.
+ * valid one time code. doPost receives Plaid webhooks and the phone app's calls.
  *
  * The web app must be open to Anyone so Plaid can reach it. Without a valid
  * code doGet returns plain text, which carries no way to call the script.
@@ -96,6 +96,7 @@ function linkFinish(code, publicToken, info) {
 function doPost(e) {
   try {
     const body = JSON.parse(e && e.postData && e.postData.contents ? e.postData.contents : '{}');
+    if (body && body.api) return appApi_(body);          // the phone app, which signs in
     const type = String(body.webhook_type || '');
     const code = String(body.webhook_code || '');
     const item = body.item_id ? getItem_(String(body.item_id)) : null;

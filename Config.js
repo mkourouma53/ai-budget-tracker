@@ -220,7 +220,7 @@ const MENU_SUBS = [
   { name: 'Banks', items: [['Connect Bank', 'connectBank'], ['Connection Status', 'connectionStatus'],
     ['Fix Connection', 'fixConnection'], ['Disconnect Bank', 'disconnectBank']] },
   { name: 'Setup', items: [['API Keys', 'apiKeys'], ['Update Webhooks', 'updateWebhooks'],
-    ['Repair Workbook', 'repairWorkbook'], ['View Log', 'viewLog']] }
+    ['Phone App', 'phoneApp'], ['Repair Workbook', 'repairWorkbook'], ['View Log', 'viewLog']] }
 ];
 
 // Installable triggers. Like the menu, each is installed once its handler exists.
