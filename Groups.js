@@ -67,18 +67,25 @@ function tidyGroups_(tx) {
 // --------------------------------------------------------------- Review side
 
 /**
- * What the group editor needs for one transaction: the group it is in, every
+ * What the group editor needs: the group a single transaction is in, every
  * group there is, and transactions that could join, nearest in time first.
+ * Ticked spending comes first, transfers included, since it was picked on
+ * purpose. Ticked money in is returned apart: it goes under the group as a
+ * repayment. Income cannot join a group.
+ * @param {string|string[]} picked one id from a card, or the ids ticked in the list
  */
-function reviewGroupOptions(id) {
+function reviewGroupOptions(picked) {
   requireEditor_();
   const tx = readTx_();
   const byId = txById_(tx);
-  const row = byId[String(id)];
+  const ids = [].concat(picked).map(String).filter(function (id) { return byId[id]; });
+  const isPicked = {};
+  ids.forEach(function (id) { isPicked[id] = true; });
+  const row = byId[ids[0]];
   if (!row) throw new Error('That transaction is no longer on the Transactions tab.');
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const typeOf = categoryTypes_();
-  const current = groupOf_(byId, row);
+  const current = ids.length === 1 ? groupOf_(byId, row) : null;
   const fmt = function (d) { return d instanceof Date ? Utilities.formatDate(d, tz, 'MMM d, yyyy') : ''; };
 
   const groups = tx.rows.filter(isGroupRow_).map(function (g) {
@@ -95,23 +102,32 @@ function reviewGroupOptions(id) {
   const when = row[TX.DATE - 1].getTime();
   const DAY = 24 * 60 * 60 * 1000;
   const candidates = [];
+  const payments = [];
+  let left = 0;            // ticked, but cannot join
   tx.rows.forEach(function (r) {
     const d = r[TX.DATE - 1];
     if (!(d instanceof Date) || isGroupRow_(r) || r[TX.STATUS - 1] === STATUS.HIDDEN) return;
     const type = typeOf[r[TX.CATEGORY - 1]];
-    if (type === 'Transfer' || type === 'Income' || r[TX.CATEGORY - 1] === REPAYMENT_CATEGORY) return;
-    if (Number(r[TX.AMOUNT - 1]) < 0) return;
+    const mine = isPicked[String(r[TX.ID - 1])] === true;
     const link = byId[String(r[TX.LINKED - 1])];
-    if (link && !isGroupRow_(link)) return;
+    if (type === 'Income' || (link && !isGroupRow_(link))) { if (mine) left++; return; }
+    if (Number(r[TX.AMOUNT - 1]) < 0) {
+      // Money in whose category is not on Settings (an unsorted paycheck, say) may be income, so it stays out.
+      if (mine && type) payments.push({ id: String(r[TX.ID - 1]), amount: -Number(r[TX.AMOUNT - 1]) });
+      else if (mine) left++;
+      return;
+    }
+    if (!mine && (type === 'Transfer' || r[TX.CATEGORY - 1] === REPAYMENT_CATEGORY)) return;
     const g = groupOf_(byId, r);
     candidates.push({
       id: String(r[TX.ID - 1]), date: fmt(d), desc: String(r[TX.DESC - 1]), amount: Number(r[TX.AMOUNT - 1]) || 0,
       category: String(r[TX.CATEGORY - 1]), account: String(r[TX.ACCOUNT - 1]),
       group: g ? String(g[TX.ID - 1]) : '', groupName: g ? String(g[TX.DESC - 1]) : '',
-      away: Math.abs(Math.round((d.getTime() - when) / DAY))
+      away: Math.abs(Math.round((d.getTime() - when) / DAY)),
+      picked: mine, transfer: type === 'Transfer'
     });
   });
-  candidates.sort(function (a, b) { return a.away - b.away; });
+  candidates.sort(function (a, b) { return (b.picked - a.picked) || (a.away - b.away); });
 
   const categories = readCategories_().filter(function (k) {
     return k.active && k.type !== 'Transfer' && k.type !== 'Income';
@@ -119,7 +135,9 @@ function reviewGroupOptions(id) {
   return {
     current: current ? String(current[TX.ID - 1]) : '',
     groups: groups,
-    candidates: candidates.slice(0, 600),
+    candidates: candidates.slice(0, Math.max(600, ids.length)),
+    payments: payments,
+    left: left,
     categories: categories,
     suggestion: String(row[TX.CATEGORY - 1])
   };
@@ -129,7 +147,9 @@ function reviewGroupOptions(id) {
  * Creates or updates a group. The ids picked are the whole membership:
  * anything in the group before and not picked now leaves it, keeping the
  * category it has.
- * @param {{groupId:string, name:string, category:string, ids:string[]}} a
+ * paymentIds are repayments or refunds to put under the group as a whole;
+ * leaving them out changes nothing about the ones already there.
+ * @param {{groupId:string, name:string, category:string, ids:string[], paymentIds:string[]}} a
  */
 function reviewGroupSave(a) {
   requireEditor_();
@@ -183,11 +203,24 @@ function reviewGroupSave(a) {
       r[TX.REVIEWED - 1] = true;
       mark(r);
     });
+    let paid = 0;
+    (a.paymentIds || []).forEach(function (id) {
+      const r = byId[String(id)];
+      if (!r || isGroupRow_(r) || !(Number(r[TX.AMOUNT - 1]) < 0)) return;
+      const link = byId[String(r[TX.LINKED - 1])];
+      if (link && !isGroupRow_(link)) return;
+      r[TX.LINKED - 1] = gid;
+      setCategory_(r, category, typeOf);
+      r[TX.CAT_SOURCE - 1] = 'Edited';
+      r[TX.REVIEWED - 1] = true;
+      paid++;
+      mark(r);
+    });
     writeTx_(tx);
     Object.keys(tx.touched || {}).forEach(function (k) { months[k] = true; });
     return {
       note: name + ': ' + ids.length + (ids.length === 1 ? ' transaction' : ' transactions') + ' in ' + category +
-        ', your share ' + money_(groupNet_(tx, gid)) + '.' + (left ? ' ' + left + ' left the group and kept their category.' : ''),
+        (paid ? ', ' + paid + (paid === 1 ? ' payment' : ' payments') + ' linked to the group' : '') + ', your share ' + money_(groupNet_(tx, gid)) + '.' + (left ? ' ' + left + ' left the group and kept their category.' : ''),
       months: Object.keys(months),
       groupId: gid,
       name: name,

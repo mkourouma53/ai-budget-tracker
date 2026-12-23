@@ -45,6 +45,13 @@
   .rows { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .row { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; padding: 7px 8px; border-bottom: 1px solid #e6e6e6; cursor: pointer; align-items: center; }
   .row:last-child { border-bottom: 0; }
+  .row.tick { grid-template-columns: 18px 22px 1fr auto; }
+  .row.tick.on { background: var(--header); }
+  .row.tick input { margin: 0; cursor: pointer; }
+  .bulk { position: sticky; bottom: 0; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-top: 8px; }
+  .bulk .top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+  .bulk .btns { display: flex; gap: 6px; }
+  .bulk .btns button { flex: 1; grid-column: auto; }
   .row:hover { background: var(--band); }
   .row.done { opacity: .45; }
   .row .n { color: #888; font-size: 11px; text-align: right; }
@@ -121,6 +128,13 @@
   <!-- The whole queue: click one to jump to it -->
   <div id="list" style="display:none">
     <div class="rows" id="rows"></div>
+    <div class="bulk" id="bulk" style="display:none">
+      <div class="top"><b id="bulkText"></b><button class="link" id="bulkClear">Clear</button></div>
+      <div class="btns">
+        <button class="act main" id="bulkApprove">Approve</button>
+        <button class="act" id="bulkGroup">Add to a group</button>
+      </div>
+    </div>
   </div>
 
   <!-- Linking repayments -->
@@ -199,6 +213,7 @@
   let pending = 0;          // server calls still running
   let sinceRefresh = 0;     // actions since the month lists were last rewritten
   const touched = {};       // month keys whose lists need rewriting
+  let ticked = {};          // ids ticked in the list
   let pick = null;          // { mode, options, chosen:{} } while linking
 
   if (BOOT.month) $('scopeMonth').textContent = BOOT.monthLabel;
@@ -232,7 +247,8 @@
   }
   function fail(err) { note(err.message || String(err), true); busy(-1); }
 
-  function load(keepId) {
+  function load(keepId, asList) {
+    ticked = {};
     ['card', 'list', 'picker', 'grouper', 'done', 'approveAll'].forEach(function (id) { $(id).style.display = 'none'; });
     $('loading').style.display = 'block';
     google.script.run
@@ -245,7 +261,7 @@
         if (keepId) queue.forEach(function (it, i) { if (it.id === keepId) index = i; });
         $('loading').style.display = 'none';
         // A long queue, or one with reviewed rows in it, opens as a list so any transaction can be picked directly.
-        view = (!keepId && (queue.length > 8 || show)) ? 'list' : 'card';
+        view = asList || (!keepId && (queue.length > 8 || show)) ? 'list' : 'card';
         render();
       })
       .withFailureHandler(function (err) { $('loading').style.display = 'none'; note(err.message || String(err), true); })
@@ -285,12 +301,25 @@
   }
 
   function renderList() {
+    const at = window.pageYOffset;
     $('list').style.display = 'block';
     const box = $('rows');
     box.innerHTML = '';
     queue.forEach(function (it, i) {
       const row = document.createElement('div');
-      row.className = 'row' + (it.done ? ' done' : '');
+      row.className = 'row tick' + (it.done ? ' done' : '') + (ticked[it.id] && !it.done ? ' on' : '');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !!ticked[it.id] && !it.done;
+      cb.disabled = !!it.done;
+      // Ticking selects; clicking anywhere else on the row still opens it.
+      cb.addEventListener('click', function (e) { e.stopPropagation(); });
+      cb.addEventListener('change', function () {
+        if (cb.checked) ticked[it.id] = true; else delete ticked[it.id];
+        row.classList.toggle('on', cb.checked);
+        renderBulk();
+      });
+      row.appendChild(cb);
       const n = document.createElement('div'); n.className = 'n'; n.textContent = i + 1;
       const mid = document.createElement('div'); mid.style.minWidth = '0';
       const d = document.createElement('div'); d.className = 'd'; d.textContent = it.desc;
@@ -303,7 +332,36 @@
       if (!it.done) row.addEventListener('click', function () { index = i; view = 'card'; note(''); render(); });
       box.appendChild(row);
     });
+    renderBulk();
+    window.scrollTo(0, listAt === null ? at : listAt);
+    listAt = null;
   }
+
+  // ---- Ticked rows: approve them as they are, or put them in a group
+  let listAt = null;       // where the list was scrolled before the group editor opened
+  function tickedItems() { return queue.filter(function (it) { return ticked[it.id] && !it.done; }); }
+  function renderBulk() {
+    const items = tickedItems();
+    const waiting = items.filter(function (it) { return !it.reviewed; });
+    $('bulk').style.display = items.length ? 'block' : 'none';
+    $('bulkText').textContent = items.length + ' selected';
+    $('bulkApprove').style.display = waiting.length ? 'block' : 'none';
+    $('bulkApprove').textContent = 'Approve ' + waiting.length;
+  }
+  $('bulkClear').addEventListener('click', function () { ticked = {}; renderList(); });
+  $('bulkApprove').addEventListener('click', function () {
+    const items = tickedItems().filter(function (it) { return !it.reviewed; });
+    if (!items.length) return;
+    note('');
+    ticked = {};
+    approveItems(items);
+  });
+  $('bulkGroup').addEventListener('click', function () {
+    const items = tickedItems();
+    if (!items.length) return;
+    listAt = window.pageYOffset;
+    openGrouper(items.map(function (it) { return it.id; }), $('bulkGroup'), true);
+  });
 
   function renderCard() {
     const it = queue[index];
@@ -510,6 +568,11 @@
   $('approveAll').addEventListener('click', function () {
     const rest = left();
     if (!confirm('Approve the remaining ' + rest.length + ' transactions with their suggested categories?')) return;
+    approveItems(rest);
+  });
+
+  /** Approves items with the categories they have. */
+  function approveItems(rest) {
     // Counted as busy before the screen changes, so the month lists are only
     // rewritten after the approvals have been saved, never before.
     busy(1);
@@ -521,6 +584,7 @@
         (res.months || []).forEach(function (k) { touched[k] = true; });
         note(res.note, false);
         busy(-1);
+        if (pending === 0) flush();
       })
       .withFailureHandler(function (err) {
         rest.forEach(function (it) { it.done = false; });
@@ -528,7 +592,7 @@
         render();
       })
       .reviewApproveAll(rest.map(function (it) { return it.id; }));
-  });
+  }
 
   // ---- Linking repayments
   $('link').addEventListener('click', function () {
@@ -653,15 +717,17 @@
   });
 
   // ---- Groups
-  let grp = null;      // { data, groupId, chosen:{}, all }
-  $('groupBtn').addEventListener('click', function () {
-    const it = queue[index];
+  let grp = null;      // { data, groupId, chosen:{}, all, ids, fromList }
+  $('groupBtn').addEventListener('click', function () { openGrouper([queue[index].id], $('groupBtn'), false); });
+
+  /** Opens the group editor with these transactions picked. */
+  function openGrouper(ids, button, fromList) {
     note('');
-    $('groupBtn').disabled = true;
+    button.disabled = true;
     google.script.run
       .withSuccessHandler(function (res) {
-        $('groupBtn').disabled = false;
-        grp = { data: res, groupId: '', chosen: {}, all: false };
+        button.disabled = false;
+        grp = { data: res, groupId: '', chosen: {}, all: false, fromList: fromList };
         const sel = $('grpWhich');
         sel.innerHTML = '';
         const opt = function (value, text) { const o = document.createElement('option'); o.value = value; o.textContent = text; sel.appendChild(o); };
@@ -675,12 +741,11 @@
         view = 'grouper';
         render();
       })
-      .withFailureHandler(function (err) { $('groupBtn').disabled = false; note(err.message || String(err), true); })
-      .reviewGroupOptions(it.id);
-  });
+      .withFailureHandler(function (err) { button.disabled = false; note(err.message || String(err), true); })
+      .reviewGroupOptions(ids);
+  }
 
   function pickGroup(id) {
-    const it = queue[index];
     const g = grp.data.groups.filter(function (x) { return x.id === id; })[0];
     grp.groupId = g ? g.id : '';
     grp.chosen = {};
@@ -694,7 +759,7 @@
       const cats = grp.data.categories;
       $('grpCat').value = cats.indexOf(grp.data.suggestion) >= 0 ? grp.data.suggestion : (cats[0] || '');
     }
-    grp.chosen[it.id] = true;
+    grp.data.candidates.forEach(function (o) { if (o.picked) grp.chosen[o.id] = true; });
     $('grpDelete').style.display = g ? 'block' : 'none';
   }
 
@@ -736,34 +801,43 @@
   function grpSum() {
     const chosen = grp.data.candidates.filter(function (o) { return grp.chosen[o.id]; });
     const el = $('grpSum');
-    el.style.display = chosen.length ? 'block' : 'none';
-    el.textContent = chosen.length + (chosen.length === 1 ? ' transaction' : ' transactions') + ' totaling ' +
-      money(chosen.reduce(function (t, o) { return t + o.amount; }, 0)) + '. Anything picked that is in another group moves here.';
+    const paid = grp.data.payments;
+    const parts = [];
+    if (chosen.some(function (o) { return o.transfer; })) parts.push('Transfers picked here will count as spending.');
+    if (paid.length) {
+      parts.push((paid.length === 1 ? '1 payment you received' : paid.length + ' payments you received') + ' (' +
+        money(paid.reduce(function (t, o) { return t + o.amount; }, 0)) + ') will be linked to the whole group.');
+    }
+    if (grp.data.left) parts.push(grp.data.left + ' selected cannot join: income, or already linked to an expense.');
+    if (!chosen.length) parts.unshift('Pick at least one purchase for the group.');
+    el.style.display = 'block';
+    el.textContent = (!chosen.length ? '' : chosen.length + (chosen.length === 1 ? ' transaction' : ' transactions') + ' totaling ' +
+      money(chosen.reduce(function (t, o) { return t + o.amount; }, 0)) + '. Anything picked that is in another group moves here. ') + parts.join(' ');
     $('grpSave').disabled = !chosen.length;
   }
 
   function groupDone(res) {
-    const it = queue[index];
-    touched[it.month] = true;
+    const fromList = grp.fromList;
     (res.months || []).forEach(function (k) { touched[k] = true; });
     busy(-1);
     grp = null;
     flush();
-    load(it.id);
+    if (fromList) load(null, true); else load(queue[index].id);
     setTimeout(function () { note(res.note, false); }, 50);
   }
 
   $('grpWhich').addEventListener('change', function () { pickGroup($('grpWhich').value); renderGrouper(); });
   $('grpSearch').addEventListener('input', function () { renderGrouper(); });
   $('grpMore').addEventListener('click', function () { grp.all = true; renderGrouper(); });
-  $('grpCancel').addEventListener('click', function () { grp = null; view = 'card'; render(); });
+  $('grpCancel').addEventListener('click', function () { view = grp.fromList ? 'list' : 'card'; grp = null; render(); });
   $('grpSave').addEventListener('click', function () {
     $('grpSave').disabled = true;
     busy(1);
     google.script.run
       .withSuccessHandler(groupDone)
       .withFailureHandler(function (err) { $('grpSave').disabled = false; fail(err); })
-      .reviewGroupSave({ groupId: grp.groupId, name: $('grpName').value, category: $('grpCat').value, ids: Object.keys(grp.chosen) });
+      .reviewGroupSave({ groupId: grp.groupId, name: $('grpName').value, category: $('grpCat').value, ids: Object.keys(grp.chosen),
+        paymentIds: grp.data.payments.map(function (o) { return o.id; }) });
   });
   $('grpDelete').addEventListener('click', function () {
     if (!confirm('Remove this group? Its transactions stay, with their category.')) return;

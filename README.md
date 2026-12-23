@@ -136,6 +136,7 @@ Choose **Finance > Banks > Connect Bank** and sign in through Plaid Link. Transa
 | --- | --- |
 | Start a month | **Finance > New Month** |
 | Check new transactions | **Review** button on a month tab |
+| Approve or group several at once | Tick them in Review's list, then **Approve** or **Add to a group** |
 | Change something already reviewed | **Show reviewed** in Review |
 | Review transfers and card payments | **Show transactions** in Review. They stay out of every total unless their category is changed |
 | Fix a category | The Category dropdown on the month tab's list |
