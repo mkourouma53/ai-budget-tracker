@@ -20,7 +20,14 @@ const APP_SIGN_INS_PER_HOUR = 20;     // checks with Google, so strangers cannot
 const APP_ACTIONS = {
   year: function (body) { return appYear_(body.year); },
   month: function (body) { return appMonth_(body.month); },
-  review: function (body) { return appReview_(body.show); },
+  review: function (body) { return appReview_(body.show, body.month); },
+  transactions: function () { return appTransactions_(); },
+  item: function (body) { return appItem_(body.id); },
+  budgets: function (body) { return appBudgets_(body.month); },
+  categories: function () { return appCategories_(); },
+  rules: function () { return appRules_(); },
+  banks: function () { return appBanks_(); },
+  log: function () { return appLog_(); },
   candidates: function (body) { return reviewCandidates_(String(body.id)); },
   groupOptions: function (body) { return reviewGroupOptions_(body.ids); },
   save: function (body) { return appSave_(body.changes); }
@@ -416,6 +423,14 @@ function appMonth_(wanted) {
   const small = function (type) {
     return table(type.toUpperCase(), place[type].first, Math.max(1, place[type].count), H, L.SPANS_SMALL_RIGHT, [text, m, m, m], remaining);
   };
+  // What is typed in the budget cells, for changing it on the phone.
+  const budgets = {};
+  (meta.tables || []).forEach(function (t) {
+    for (let i = 0; i < t.count; i++) {
+      const name = String(at(t.first + i, t.nameCol)).trim();
+      if (name) budgets[name] = Number(at(t.first + i, t.inputCol)) || 0;
+    }
+  });
   const nExp = Math.max(1, place.Expenses.count);
   const expenses = table('EXPENSES', place.Expenses.first, nExp, H, [2, 1, 1, 2, 1], [text, m, m, m, whole], function (i, v) {
     return i === 4 ? (typeof v === 'number' && v > 1 ? 'over' : '') : remaining(i, v);
@@ -484,6 +499,7 @@ function appMonth_(wanted) {
       daily: { labels: change.map(function (_, i) { return String(i + 1); }), change: change }
     },
     list: list,
+    budgets: budgets,
     pick: appPick_(categories),
     theme: theme
   };
@@ -499,10 +515,10 @@ function appPick_(categories) {
   };
 }
 
-/** The review queue the sidebar shows. */
-function appReview_(show) {
+/** The review queue the sidebar shows, for one month ("2026-12") or, without one, for every month. */
+function appReview_(show, month) {
   const which = show === 'reviewed' || show === 'transactions' ? show : '';
-  const queue = reviewGetQueue_(null, which);
+  const queue = reviewGetQueue_(/^\d{4}-\d{2}$/.test(String(month || '')) ? month : null, which);
   const byId = txById_(readTx_());
   queue.items.forEach(function (item) { item.print = appPrint_(byId[item.id]); });
   return { items: queue.items, pick: { categories: queue.categories, income: queue.income, transfer: queue.transfer }, theme: appTheme_() };
@@ -538,7 +554,15 @@ const APP_CHANGES = {
   group: function (c) { return reviewGroupSave_(c); },
   ungroup: function (c) { return reviewGroupDelete_(c.groupId); },
   edit: function (c) { return appEdit_(c); },
-  add: function (c) { return appAdd_(c); }
+  add: function (c) { return appAdd_(c); },
+  show: function (c) { return appShow_(c); },
+  budget: function (c) { return appBudget_(c); },
+  fallback: function (c) { return appDefault_(c); },
+  setCategory: function (c) { return appCategory_(c); },
+  addCategory: function (c) { return appCategoryAdd_(c); },
+  orderCategories: function (c) { return appCategoryOrder_(c); },
+  rule: function (c) { return appRule_(c); },
+  deleteRule: function (c) { return appRuleDelete_(c); }
 };
 
 /**
@@ -578,8 +602,8 @@ function appSaveAll_(list) {
       });
       made += places.length;
     } catch (err) {
-      console.error(err && err.stack ? err.stack : err);
-      places.forEach(function (i) { results[i] = { key: list[i].key, ok: false, error: String(err && err.message ? err.message : err) }; });
+      if (!err || !err.appConflict) console.error(err && err.stack ? err.stack : err);
+      places.forEach(function (i) { results[i] = { key: list[i].key, ok: false, conflict: !!(err && err.appConflict), error: String(err && err.message ? err.message : err) }; });
     }
   };
   const approveWaiting = function () {

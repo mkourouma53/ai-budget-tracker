@@ -422,12 +422,7 @@ function settingsEdited_(ss, sh, e) {
     const from = String(e.oldValue).trim();
     const to = String(e.value).trim();
     if (from && to && from !== to) {
-      const count = withLock_(function () {
-        const n = renameCategory_(ss, from, to);
-        renameOnMonthTabs_(ss, from, to);
-        return n;
-      });
-      buildYearTab_(ss, readTheme_());
+      const count = renameEverywhere_(ss, from, to);
       ss.toast('"' + from + '" is now "' + to + '" everywhere, including ' + count + ' transactions.', 'Finance', 7);
       return;
     }
@@ -442,15 +437,31 @@ function settingsEdited_(ss, sh, e) {
   // New, stopped or retyped categories reach the newest month tab and any month from today on.
   // Earlier months keep the categories they were built with.
   ss.toast('Updating categories...', 'Finance', 5);
+  const names = categoriesChanged_(ss, sh);
+  ss.toast('Categories updated on Year Overview' + (names.length ? ' and ' + names.join(', ') : '') + '.', 'Finance', 7);
+}
+
+/** Carries a renamed category through its history. Returns how many transactions changed. */
+function renameEverywhere_(ss, from, to) {
+  const count = withLock_(function () {
+    const n = renameCategory_(ss, from, to);
+    renameOnMonthTabs_(ss, from, to);
+    return n;
+  });
+  buildYearTab_(ss, readTheme_());
+  return count;
+}
+
+/** Rebuilds what depends on the category list: the open month tabs and Year Overview. Returns the month tabs' names. */
+function categoriesChanged_(ss, settingsTab) {
   const nowKey = monthKey_(new Date());
   const tabs = monthTabs_(ss).filter(function (m, i) { return i === 0 || m.meta.month >= nowKey; });
   withLock_(function () {
     tabs.forEach(function (m) { rebuildMonthTab_(ss, m.sh, m.meta); });
   });
   buildYearTab_(ss, readTheme_());
-  styleSettings_(sh, readTheme_());         // the box and dropdowns follow the list as it grows
-  const names = tabs.map(function (m) { return m.sh.getName(); });
-  ss.toast('Categories updated on Year Overview' + (names.length ? ' and ' + names.join(', ') : '') + '.', 'Finance', 7);
+  styleSettings_(settingsTab, readTheme_());     // the box and dropdowns follow the list as it grows
+  return tabs.map(function (m) { return m.sh.getName(); });
 }
 
 /** Swaps a category name in the tables of every month tab, without rebuilding them. */
