@@ -64,24 +64,6 @@ function appShow_(c) {
 
 // ------------------------------------------------------------------ Budgets
 
-/** Every category's budget for one month, as typed on its tab, beside the default on Settings. */
-function appBudgets_(wanted) {
-  const tabs = monthTabs_(SpreadsheetApp.getActive());
-  const now = monthKey_(new Date());
-  const find = function (key) { return tabs.filter(function (m) { return m.meta.month === key; })[0]; };
-  const tab = find(String(wanted || '')) || find(now) || tabs[0];
-  const typed = tab ? readTabBudgets_(tab.sh, tab.meta) : {};
-  return {
-    month: tab ? tab.meta.month : '',
-    label: tab ? monthLabel_(tab.date) : '',
-    months: tabs.map(function (t) { return { key: t.meta.month, label: monthLabel_(t.date) }; }).reverse(),
-    rows: readCategories_().filter(function (k) { return k.type !== 'Transfer' && (k.active || typed[k.name] !== undefined); }).map(function (k) {
-      return { name: k.name, type: k.type, budget: typed[k.name] === undefined ? null : typed[k.name], fallback: k.budget };
-    }),
-    theme: appTheme_()
-  };
-}
-
 function appAmount_(v) {
   if (typeof v !== 'number' || !isFinite(v)) throw new Error('That is not an amount.');
   return Math.round(v * 100) / 100;
@@ -107,24 +89,18 @@ function appBudget_(c) {
   return {};
 }
 
-/** The default budget on Settings, which fills in new months. */
-function appDefault_(c) {
-  const amount = appAmount_(c.amount);
-  const at = appCategoryRow_(c.category);
-  if ((Number(at.values[2]) || 0) !== c.was) throw appConflict_('The default for ' + c.category);
-  at.range.getCell(at.index + 1, 3).setValue(amount);
-  return {};
-}
-
 // --------------------------------------------------------------- Categories
 
+/** The Categories block on Settings, line by line, with how many transactions each one has. */
 function appCategories_() {
+  const used = {};
+  readTx_().rows.forEach(function (r) { const name = String(r[TX.CATEGORY - 1]).trim(); used[name] = (used[name] || 0) + 1; });
   return {
     types: TYPES,
     rows: readCategories_().map(function (k) {
       return {
-        name: k.name, type: k.type, taxStatus: k.taxStatus, setAside: k.setAside, shareable: k.shareable, active: k.active,
-        fixed: appFixedName_(k.name)
+        name: k.name, type: k.type, budget: k.budget, taxStatus: k.taxStatus, setAside: k.setAside, shareable: k.shareable, active: k.active,
+        fixed: appFixedName_(k.name), used: used[k.name] || 0
       };
     }),
     theme: appTheme_()
@@ -140,7 +116,7 @@ function appCategoryRow_(name) {
   throw appConflict_('"' + name + '"');
 }
 
-/** Checks a category as typed on the phone and gives it back as its cells, without the budget. */
+/** Checks a category as typed on the phone and gives it back as its cells. */
 function appCategoryFields_(v, taken) {
   const name = String(v && v.name || '').trim();
   if (!name) throw new Error('Give the category a name.');
@@ -149,29 +125,45 @@ function appCategoryFields_(v, taken) {
   if (TYPES.indexOf(v.type) < 0) throw new Error('Pick a type.');
   if (['', 'After Tax', 'Before Tax'].indexOf(v.taxStatus) < 0) throw new Error('Pick a tax status.');
   if (typeof v.setAside !== 'number' || !(v.setAside >= 0 && v.setAside <= 100)) throw new Error('Set aside is a percent from 0 to 100.');
-  return { name: name, type: v.type, taxStatus: v.taxStatus, setAside: v.setAside || '', shareable: v.shareable === true, active: v.active === true };
+  return [name, v.type, appAmount_(v.budget), v.taxStatus, v.setAside || '', v.shareable === true, v.active === true];
+}
+
+/** The category's line, as long as it still says what the phone showed. */
+function appCategoryAsShown_(was) {
+  const at = appCategoryRow_(String(was.name || ''));
+  const now = at.values;
+  if (String(now[1]).trim() !== was.type || (Number(now[2]) || 0) !== was.budget || String(now[3]).trim() !== was.taxStatus || (Number(now[4]) || 0) !== was.setAside ||
+      (now[5] === true) !== was.shareable || (now[6] === true) !== was.active) throw appConflict_('"' + was.name + '"');
+  return at;
 }
 
 function appCategory_(c) {
   const ss = SpreadsheetApp.getActive();
   const was = c.was || {};
-  const at = appCategoryRow_(String(was.name || ''));
+  const at = appCategoryAsShown_(was);
   const names = at.all.map(function (r) { return String(r[0]).trim(); }).filter(function (n, i) { return n && i !== at.index; });
-  const now = at.values;
-  if (String(now[1]).trim() !== was.type || String(now[3]).trim() !== was.taxStatus || (Number(now[4]) || 0) !== was.setAside ||
-      (now[5] === true) !== was.shareable || (now[6] === true) !== was.active) throw appConflict_('"' + was.name + '"');
   const to = appCategoryFields_(c.to, names);
-  const renamed = to.name !== was.name;
+  const name = to[0];
+  const renamed = name !== was.name;
   if (renamed && appFixedName_(was.name)) throw new Error('"' + was.name + '" is used by the workbook itself and keeps its name.');
-  const row = at.range.getRow() + at.index;
-  const col = at.range.getColumn();
   const sh = at.range.getSheet();
-  sh.getRange(row, col, 1, 2).setValues([[to.name, to.type]]);
-  sh.getRange(row, col + 3, 1, 4).setValues([[to.taxStatus, to.setAside, to.shareable, to.active]]);
+  sh.getRange(at.range.getRow() + at.index, at.range.getColumn(), 1, SET.CAT_WIDTH).setValues([to]);
   SpreadsheetApp.flush();
-  if (renamed) renameEverywhere_(ss, was.name, to.name);
-  if (to.type !== was.type || to.active !== was.active) categoriesChanged_(ss, sh);
-  return { note: renamed ? '"' + was.name + '" is now "' + to.name + '" everywhere.' : '' };
+  if (renamed) renameEverywhere_(ss, was.name, name);
+  if (to[1] !== was.type || to[6] !== was.active) categoriesChanged_(ss, sh);
+  return { note: renamed ? '"' + was.name + '" is now "' + name + '" everywhere.' : '' };
+}
+
+/** Clears a category's line. Transactions keep its name, as they do when it is cleared on the sheet. */
+function appCategoryRemove_(c) {
+  const was = c.was || {};
+  const at = appCategoryAsShown_(was);
+  if (appFixedName_(was.name)) throw new Error('"' + was.name + '" is used by the workbook itself and cannot be removed.');
+  const sh = at.range.getSheet();
+  sh.getRange(at.range.getRow() + at.index, at.range.getColumn(), 1, SET.CAT_WIDTH).clearContent();
+  SpreadsheetApp.flush();
+  categoriesChanged_(SpreadsheetApp.getActive(), sh);
+  return { note: 'Removed ' + was.name + '.' };
 }
 
 function appCategoryAdd_(c) {
@@ -179,14 +171,13 @@ function appCategoryAdd_(c) {
   const range = ss.getRangeByName(NAMED.CATEGORIES);
   const values = range.getValues();
   const names = values.map(function (r) { return String(r[0]).trim(); });
-  const to = appCategoryFields_(Object.assign({}, c.to, { active: true }), names.filter(Boolean));
+  const to = appCategoryFields_(c.to, names.filter(Boolean));
   const free = names.indexOf('');
   if (free < 0) throw new Error('The category list on Settings is full.');
-  range.getSheet().getRange(range.getRow() + free, range.getColumn(), 1, SET.CAT_WIDTH)
-    .setValues([[to.name, to.type, 0, to.taxStatus, to.setAside, to.shareable, true]]);
+  range.getSheet().getRange(range.getRow() + free, range.getColumn(), 1, SET.CAT_WIDTH).setValues([to]);
   SpreadsheetApp.flush();
   categoriesChanged_(ss, range.getSheet());
-  return { note: 'Added ' + to.name + '.' };
+  return { note: 'Added ' + to[0] + '.' };
 }
 
 /** Puts the categories in a new order. The list must hold the same names the sheet has. */
