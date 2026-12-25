@@ -221,17 +221,20 @@ function removeItem_(item) {
 
 /** Pushes the current web app URL to every connected bank. */
 function updateWebhooks() {
-  runAction_('Update Webhooks', function () {
-    const url = webAppUrl_();
-    const items = listItems_();
-    const failed = [];
-    items.forEach(function (it) {
-      try { plaidPost_('/item/webhook/update', { access_token: it.accessToken, webhook: url }); }
-      catch (err) { failed.push(it.name + ' (' + (err.plaidCode || 'error') + ')'); }
-    });
-    log_('Plaid', 'Webhooks updated for ' + (items.length - failed.length) + ' of ' + items.length + ' banks');
-    SpreadsheetApp.getUi().alert(failed.length
-      ? 'Updated ' + (items.length - failed.length) + ' banks. These failed: ' + failed.join(', ')
-      : 'Webhook updated for ' + items.length + (items.length === 1 ? ' bank.' : ' banks.'));
+  runAction_('Update Webhooks', function () { SpreadsheetApp.getUi().alert(updateWebhooks_()); });
+}
+
+/** Tells Plaid the web app URL for every bank. Returns what to tell. */
+function updateWebhooks_() {
+  const url = webAppUrl_();
+  const items = listItems_();
+  const failed = [];
+  items.forEach(function (it) {
+    try { plaidPost_('/item/webhook/update', { access_token: it.accessToken, webhook: url }); }
+    catch (err) { failed.push(it.name + ' (' + (err.plaidCode || 'error') + ')'); }
   });
+  log_('Plaid', 'Webhooks updated for ' + (items.length - failed.length) + ' of ' + items.length + ' banks');
+  return failed.length
+    ? 'Updated ' + (items.length - failed.length) + ' banks. These failed: ' + failed.join(', ')
+    : 'Webhook updated for ' + items.length + (items.length === 1 ? ' bank.' : ' banks.');
 }

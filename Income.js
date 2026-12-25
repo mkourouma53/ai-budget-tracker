@@ -36,6 +36,10 @@ function uploadPayStub() {
 /** The lines of the form, each with the categories it may go to. */
 function payStubInfo() {
   requireEditor_();
+  return payStubInfo_();
+}
+
+function payStubInfo_() {
   const cats = readCategories_().filter(function (k) { return k.active; });
   const byType = function (type) {
     return cats.filter(function (k) { return k.type === type; }).map(function (k) { return k.name; });
@@ -61,6 +65,10 @@ function payStubInfo() {
  */
 function payStubFind(q) {
   requireEditor_();
+  return payStubFind_(q);
+}
+
+function payStubFind_(q) {
   const date = isoToDate_(q.payDate);
   const net = Math.round(Number(q.net) * 100) / 100;
   if (!date || !(net > 0)) throw new Error('Enter the pay date and the net pay first.');
@@ -101,6 +109,10 @@ function payStubFind(q) {
  */
 function payStubSave(a) {
   requireEditor_();
+  return payStubSave_(a);
+}
+
+function payStubSave_(a) {
   return withLock_(function () {
     const tx = readTx_();
     const deposit = txById_(tx)[String(a.depositId)];

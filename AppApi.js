@@ -29,7 +29,10 @@ const APP_ACTIONS = {
   log: function () { return appLog_(); },
   candidates: function (body) { return reviewCandidates_(String(body.id)); },
   groupOptions: function (body) { return reviewGroupOptions_(body.ids); },
-  save: function (body) { return appSave_(body.changes); }
+  save: function (body) { return appSave_(body.changes); },
+  toolInfo: function () { return appToolInfo_(); },
+  tool: function (body) { return appRunTool_(body); },
+  job: function (body) { return appJob_(body.job); }
 };
 
 /** Called by doPost for requests that carry api: 1. */

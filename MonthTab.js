@@ -12,11 +12,7 @@ function newMonth() {
     const ss = SpreadsheetApp.getActive();
     const ui = SpreadsheetApp.getUi();
     const existing = monthTabs_(ss);
-    let suggestion = firstOfMonth_(new Date());
-    if (existing.length) {
-      const newest = existing[0].date;
-      suggestion = new Date(newest.getFullYear(), newest.getMonth() + 1, 1);
-    }
+    const suggestion = nextMonth_(existing);
     const label = monthLabel_(suggestion);
     const res = ui.prompt('New Month',
       'Which month? Type it like "' + label + '" or "' + (suggestion.getMonth() + 1) + '/' + suggestion.getFullYear() +
@@ -33,11 +29,24 @@ function newMonth() {
       ui.alert(monthLabel_(date) + ' already has a tab.');
       return;
     }
-    const sh = buildMonthTab_(ss, date, null, null);
-    orderTabs_(ss);
+    const sh = addMonth_(ss, date);
     ss.setActiveSheet(sh);
     ss.toast(monthLabel_(date) + ' is ready. Budgets are prefilled from Settings; change them in the yellow cells.', 'Finance', 8);
   });
+}
+
+/** The month after the newest tab, or this month when there is none. */
+function nextMonth_(existing) {
+  if (!existing.length) return firstOfMonth_(new Date());
+  const newest = existing[0].date;
+  return new Date(newest.getFullYear(), newest.getMonth() + 1, 1);
+}
+
+/** Creates a month's tab and puts it in its place. */
+function addMonth_(ss, date) {
+  const sh = buildMonthTab_(ss, date, null, null);
+  orderTabs_(ss);
+  return sh;
 }
 
 /** Rebuilds a month tab in place, keeping every budget typed on it. */

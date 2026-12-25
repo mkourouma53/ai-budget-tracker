@@ -14,11 +14,13 @@ function runSetup() {
   });
 }
 
+const REPAIR_DONE = 'Workbook repaired. Missing tabs, named ranges, validation and triggers were recreated. No data was changed.';
+
 function repairWorkbook() {
   runAction_('Repair Workbook', function () {
     buildWorkbook_();
     onOpen();
-    SpreadsheetApp.getUi().alert('Workbook repaired. Missing tabs, named ranges, validation and triggers were recreated. No data was changed.');
+    SpreadsheetApp.getUi().alert(REPAIR_DONE);
   });
 }
 

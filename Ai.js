@@ -837,6 +837,10 @@ function fileBlock_(file) {
  */
 function payStubRead(file) {
   requireEditor_();
+  return payStubRead_(file);
+}
+
+function payStubRead_(file) {
   const money = { type: 'number' };
   const schema = {
     type: 'object',
@@ -863,6 +867,10 @@ function payStubRead(file) {
  */
 function importReadPdf(file) {
   requireEditor_();
+  return importReadPdf_(file);
+}
+
+function importReadPdf_(file) {
   if (String(file.mime) !== 'application/pdf') throw new Error('Choose a PDF statement.');
   const schema = {
     type: 'object',

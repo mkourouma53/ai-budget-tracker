@@ -19,6 +19,10 @@ function importStatement() {
 /** Accounts already known, and the CSV column mapping saved for each. */
 function importInfo() {
   requireEditor_();
+  return importInfo_();
+}
+
+function importInfo_() {
   const ss = SpreadsheetApp.getActive();
   const accounts = {};
   readTx_().rows.forEach(function (r) {
@@ -45,6 +49,10 @@ function importInfo() {
  */
 function importPreview(account, rows) {
   requireEditor_();
+  return importPreview_(account, rows);
+}
+
+function importPreview_(account, rows) {
   const plan = planImport_(String(account || '').trim(), rows || [], readTx_());
   return plan.map(function (p) { return { category: p.category, have: p.have }; });
 }
@@ -52,6 +60,10 @@ function importPreview(account, rows) {
 /** Adds the rows that are not already here. Importing the same file twice adds nothing. */
 function importCommit(account, rows, mapping) {
   requireEditor_();
+  return importCommit_(account, rows, mapping);
+}
+
+function importCommit_(account, rows, mapping) {
   account = String(account || '').trim();
   if (!account) throw new Error('Pick or name the account first.');
   return withLock_(function () {

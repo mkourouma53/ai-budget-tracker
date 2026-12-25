@@ -6,8 +6,6 @@
  */
 
 const APP_LOG_ROWS = 200;
-// Categories the script looks up by name. The phone does not rename them.
-function appFixedName_(name) { return [DEFAULT_CATEGORY, REPAYMENT_CATEGORY, TRANSFER_CATEGORY, WAGES_CATEGORY].indexOf(name) >= 0; }
 
 /** Thrown when the sheet has moved on since the phone read it: the sheet's version is kept. */
 function appConflict_(what) {
@@ -100,7 +98,7 @@ function appCategories_() {
     rows: readCategories_().map(function (k) {
       return {
         name: k.name, type: k.type, budget: k.budget, taxStatus: k.taxStatus, setAside: k.setAside, shareable: k.shareable, active: k.active,
-        fixed: appFixedName_(k.name), used: used[k.name] || 0
+        used: used[k.name] || 0
       };
     }),
     theme: appTheme_()
@@ -145,7 +143,6 @@ function appCategory_(c) {
   const to = appCategoryFields_(c.to, names);
   const name = to[0];
   const renamed = name !== was.name;
-  if (renamed && appFixedName_(was.name)) throw new Error('"' + was.name + '" is used by the workbook itself and keeps its name.');
   const sh = at.range.getSheet();
   sh.getRange(at.range.getRow() + at.index, at.range.getColumn(), 1, SET.CAT_WIDTH).setValues([to]);
   SpreadsheetApp.flush();
@@ -158,7 +155,6 @@ function appCategory_(c) {
 function appCategoryRemove_(c) {
   const was = c.was || {};
   const at = appCategoryAsShown_(was);
-  if (appFixedName_(was.name)) throw new Error('"' + was.name + '" is used by the workbook itself and cannot be removed.');
   const sh = at.range.getSheet();
   sh.getRange(at.range.getRow() + at.index, at.range.getColumn(), 1, SET.CAT_WIDTH).clearContent();
   SpreadsheetApp.flush();

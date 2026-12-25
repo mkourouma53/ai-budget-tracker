@@ -10,17 +10,18 @@ const SAVINGS_SUBTYPES = ['savings', 'money market', 'cd', 'hsa'];
 /** Menu: sync every bank now. */
 function syncNow() {
   runAction_('Sync Now', function () {
-    plaidConfig_();
-    const items = listItems_();
-    if (!items.length) {
-      SpreadsheetApp.getUi().alert('No banks are connected yet. Choose Finance > Banks > Connect Bank.');
-      return;
-    }
-    const res = syncAll_(items.map(function (it) { return it.id; }));
-    const lines = res.lines.slice();
-    if (res.more) lines.push('', 'A large import is still running and will finish by itself in the background.');
+    const lines = syncEvery_();
     SpreadsheetApp.getUi().alert('Sync finished', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
   });
+}
+
+/** Syncs every bank. Returns what to tell, line by line. */
+function syncEvery_() {
+  plaidConfig_();
+  const items = listItems_();
+  if (!items.length) return ['No banks are connected yet. Choose Finance > Banks > Connect Bank.'];
+  const res = syncAll_(items.map(function (it) { return it.id; }));
+  return res.lines.concat(res.more ? ['', 'A large import is still running and will finish by itself in the background.'] : []);
 }
 
 /** Timer trigger, every N hours, as a backup to webhooks. */

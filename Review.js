@@ -275,6 +275,10 @@ function sidebarTheme() {
 /** Adds a category from a dialog, at the end of the Settings list. */
 function addCategoryFromDialog(name, type) {
   requireEditor_();
+  return addCategoryNamed_(name, type);
+}
+
+function addCategoryNamed_(name, type) {
   name = String(name || '').trim();
   type = String(type || '').trim();
   if (!name) throw new Error('Give the category a name.');
