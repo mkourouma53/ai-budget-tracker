@@ -357,6 +357,18 @@ function rulesEdited_(ss, sh, e) {
 
 // ----------------------------------------------------------------- Settings
 
+function fillPreset_(sh, preset) {
+  THEME_PRESET_KEYS.forEach(function (name, i) {
+    sh.getRange(themeRow_(name), SET.THEME_COL + 1).setValue(preset[i]);
+  });
+}
+
+function themeApplied_(theme) {
+  return theme.invalid.length
+    ? 'Theme applied. These are not valid hex colors (like #1F5C46) and were skipped: ' + theme.invalid.join(', ')
+    : 'Theme applied.';
+}
+
 function settingsEdited_(ss, sh, e) {
   const r1 = e.range.getRow();
   const r2 = e.range.getLastRow();
@@ -374,9 +386,7 @@ function settingsEdited_(ss, sh, e) {
     if (single && r1 === presetRow) {
       const preset = THEME_PRESETS[String(e.range.getValue())];
       if (!preset) return;
-      THEME_PRESET_KEYS.forEach(function (name, i) {
-        sh.getRange(themeRow_(name), valueCol).setValue(preset[i]);
-      });
+      fillPreset_(sh, preset);
     } else if (hits(themeRow_(THEME_PRESET_KEYS[0]), themeRow_(THEME_PRESET_KEYS[THEME_PRESET_KEYS.length - 1]), valueCol, valueCol)) {
       // A hand picked color means the preset no longer describes the theme.
       sh.getRange(presetRow, valueCol).setValue(THEME_CUSTOM);
@@ -384,9 +394,7 @@ function settingsEdited_(ss, sh, e) {
     ss.toast('Restyling every tab...', 'Finance', 5);
     const theme = readTheme_();
     styleWorkbook_(ss, theme);
-    ss.toast(theme.invalid.length
-      ? 'Theme applied. These are not valid hex colors (like #1F5C46) and were skipped: ' + theme.invalid.join(', ')
-      : 'Theme applied.', 'Finance', 6);
+    ss.toast(themeApplied_(theme), 'Finance', 6);
     return;
   }
 

@@ -25,6 +25,14 @@ const APP_TOOLS = {
   payStubFind: function (a) { return payStubFind_(a); },
   payStubSave: function (a) { return payStubSave_(a); },
   addCategory: function (a) { return addCategoryNamed_(a.name, a.type); },
+  chatOpen: function () { aiConfig_(); return readChat_(); },
+  chatNew: function () { return assistantNewChat_(); },
+  chatAsk: function (a) {
+    if (!/^\d{4}-\d{2}$/.test(String(a.month))) throw new Error('Pick a month first.');
+    return assistantAsk_(a.question, a.month);
+  },
+  chatApply: function (a) { return assistantApply_(a.proposal || {}); },
+  theme: function (a) { return appThemeSave_(a.values || {}); },
   linkCode: function (a) { return appLinkCode_(a); },
   disconnect: function (a) { return { title: 'Disconnect Bank', lines: [disconnectItem_(appBankById_(a.id))] }; }
 };
@@ -32,6 +40,7 @@ const APP_TOOL_NAMES = {
   newMonth: 'New Month', sync: 'Sync Now', webhooks: 'Update Webhooks', repair: 'Repair Workbook', keys: 'API Keys',
   importPdf: 'Import Statement', importPreview: 'Import Statement', importCommit: 'Import Statement',
   payStubRead: 'Upload Pay Stub', payStubFind: 'Upload Pay Stub', payStubSave: 'Upload Pay Stub', addCategory: 'Upload Pay Stub',
+  chatOpen: 'Ask AI', chatNew: 'Ask AI', chatAsk: 'Ask AI', chatApply: 'Ask AI', theme: 'Theme',
   linkCode: 'Connect Bank', disconnect: 'Disconnect Bank'
 };
 

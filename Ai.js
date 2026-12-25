@@ -130,6 +130,10 @@ function assistantHistory() {
 
 function assistantNewChat() {
   requireEditor_();
+  return assistantNewChat_();
+}
+
+function assistantNewChat_() {
   PropertiesService.getUserProperties().deleteProperty(CHAT_PROP);
   return true;
 }
@@ -155,6 +159,10 @@ function saveChat_(chat) {
  */
 function assistantAsk(question, month) {
   requireEditor_();
+  return assistantAsk_(question, month);
+}
+
+function assistantAsk_(question, month) {
   question = String(question || '').trim();
   if (!question) throw new Error('Type a question first.');
   const chat = readChat_();
@@ -667,6 +675,10 @@ function checkProposal_(ctx, p) {
 /** The owner pressed Apply on a proposal card. This is the only place the assistant's ideas become changes. */
 function assistantApply(p) {
   requireEditor_();
+  return assistantApply_(p);
+}
+
+function assistantApply_(p) {
   const ss = SpreadsheetApp.getActive();
   if (p.type === 'link_repayment') return { note: reviewLinkAndRefresh_(p.expense_id, p.repayment_ids) };
 
@@ -754,8 +766,8 @@ function assistantApply(p) {
 }
 
 function reviewLinkAndRefresh_(expenseId, repaymentIds) {
-  const res = reviewLink({ expenseId: expenseId, repaymentIds: repaymentIds });
-  reviewRefresh(res.months);
+  const res = reviewLink_({ expenseId: expenseId, repaymentIds: repaymentIds });
+  reviewRefresh_(res.months);
   return res.note;
 }
 

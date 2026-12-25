@@ -30,6 +30,7 @@ const APP_ACTIONS = {
   candidates: function (body) { return reviewCandidates_(String(body.id)); },
   groupOptions: function (body) { return reviewGroupOptions_(body.ids); },
   save: function (body) { return appSave_(body.changes); },
+  settings: function () { return appSettings_(); },
   toolInfo: function () { return appToolInfo_(); },
   tool: function (body) { return appRunTool_(body); },
   job: function (body) { return appJob_(body.job); }
@@ -565,7 +566,8 @@ const APP_CHANGES = {
   addCategory: function (c) { return appCategoryAdd_(c); },
   orderCategories: function (c) { return appCategoryOrder_(c); },
   rule: function (c) { return appRule_(c); },
-  deleteRule: function (c) { return appRuleDelete_(c); }
+  deleteRule: function (c) { return appRuleDelete_(c); },
+  option: function (c) { return appOption_(c); }
 };
 
 /**

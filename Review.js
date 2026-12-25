@@ -240,6 +240,10 @@ function reviewApproveAll_(ids) {
 /** Rewrites the month lists that review actions touched. */
 function reviewRefresh(monthKeys) {
   requireEditor_();
+  return reviewRefresh_(monthKeys);
+}
+
+function reviewRefresh_(monthKeys) {
   const keys = {};
   (monthKeys || []).forEach(function (k) { keys[k] = true; });
   if (!Object.keys(keys).length) return 0;
