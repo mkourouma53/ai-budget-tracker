@@ -51,6 +51,7 @@ The sample data behind these images is in [`demo/sample-statement.csv`](demo/sam
 - **Account rules.** A rule can be limited to one account, so the same merchant can be a subscription on a card and a transfer from a bank account.
 - **Income and taxes.** Pay stubs turn a net deposit into gross pay with withholding. Untaxed income produces an estimated tax set-aside.
 - **AI assistant (optional).** Answers questions about transactions, budgets, rules, settings, bank connections and how the workbook works, using the workbook's own figures. It proposes changes that are applied only on confirmation.
+- **Phone app API.** The same workbook can be used from an iPhone web app: month and year dashboards, review, transactions, budgets, rules, imports, bank connections, the assistant and themes. Every action runs the same code as the spreadsheet's menus and sidebars.
 - **Themes.** Twenty-six color presets, plus per-color and font settings that restyle every tab, chart and sidebar.
 
 ## How the project has evolved
@@ -66,6 +67,8 @@ The first release covered syncing, budgeting and reporting. Since then, everyday
 | Corrected dates were replaced by the next bank sync | Hand-set dates are kept while amounts still update, with a way back to the bank's date | Data sync, conflict handling |
 | Moving an expense left its repayment behind | Linked repayments follow their expense automatically | Data integrity |
 | The assistant knew little about the workbook's setup and answered at length | Read access to rules, settings and connection status, shorter answers, and no access to keys | AI tool design, security |
+| A spreadsheet is awkward to review and edit on a phone | An API that gives a phone app the workbook's own functions, so both follow the same steps and rules | API design, authentication, mobile UX |
+| A phone, a bank sync and the spreadsheet can all write at once | One shared lock, repeat-safe requests, and a check that the phone was showing the latest value before it is replaced | Concurrency, conflict handling |
 
 The [changelog](CHANGELOG.md) describes each change by date.
 
@@ -85,6 +88,15 @@ New transactions are categorized by the first step that matches:
 6. A default category.
 
 Amounts are stored so that plain sums give correct totals: spending, taxes, investments and savings contributions are positive, income is positive, and refunds and repayments are negative in the category they reduce.
+
+### The phone app
+
+The phone app is a web app added to the iPhone's Home Screen. This repository holds the workbook's side of it: the API in the `App*.js` files, served by the same web app address that receives bank updates. The app's own screens are a separate project and are not included here.
+
+- **The workbook does the work.** The app never adds up totals, applies rules or writes cells. It sends a request, and the workbook answers with figures that are already worked out and formatted.
+- **One owner.** Sign in is through Google and is limited to one account, chosen under **Finance > Setup > Phone App**. Every device can be signed out from the same place.
+- **Edits survive a poor connection.** Each change carries its own key, so sending it twice applies it once. If the sheet has a newer value than the phone was showing, the sheet's value is kept and the app says so.
+- **Long jobs can be picked up again.** An import, a repair or a question to the assistant keeps its result for a while, so an answer lost on the way can be asked for again.
 
 ## Quick start: copy the template
 
@@ -186,6 +198,7 @@ Default budgets fill in new months. A budget typed on a month tab belongs to tha
 - **Keys stay out of the sheet.** The Plaid secret, bank access tokens and the Anthropic key live only in Script Properties.
 - **Keep the spreadsheet private.** Anyone with edit access can open the bound script and read Script Properties.
 - **The web app is public by necessity.** Plaid must be able to reach it. The bank connection page only loads with a one-time code that expires after ten minutes, and without one the endpoint returns plain text. A webhook can only trigger a sync of a bank that is already connected; Apps Script cannot verify Plaid's signature, so webhooks are treated as hints.
+- **The phone app API needs a sign in.** Google confirms the account, and only the owner's is accepted. Sessions are random, stored in the workbook only as a fingerprint, expire on their own and can be ended from the menu. Keys can be entered from the phone but never read back.
 - **Sidebar functions cannot be called through the web app.** They check that they are running inside the spreadsheet.
 - **What the AI can read.** The assistant looks things up through tools and sees what the owner sees on the sheet: transactions with their account names, rules, settings, bank connection status and the log. It never receives API keys, bank access tokens or the web app URL. Category suggestions send only dates, descriptions, amounts and account last-four digits. Pay stubs and PDF statements are sent whole, and the dialog asks first. Each call is logged with token counts only.
 - **Scopes are narrow.** Spreadsheets, external requests, container UI and triggers. There is no Drive scope.
@@ -215,6 +228,11 @@ Never commit `.clasp.json`, API keys, web app URLs or exported data.
 | `Sync.js` | Transaction sync, continuation, duplicate merging |
 | `WebApp.js`, `LinkPage.html` | Bank connection page and webhook endpoint |
 | `Ai.js`, `AssistantSidebar.html` | Anthropic API helper, assistant tools, file reading |
+| `AppApi.js` | Phone app: sign in, sessions, reading and saving |
+| `AppLists.js` | Phone app: categories, budgets, rules, banks and log |
+| `AppTools.js` | Phone app: the Finance menu's tools and the assistant |
+| `AppLink.js` | Phone app: connecting a bank in the phone's browser |
+| `AppSettings.js` | Phone app: theme and options |
 | `Buttons.js` | Button images for month tabs |
 | `Menu.js` | The Finance menu and key entry |
 
@@ -226,7 +244,7 @@ Push code changes with:
 clasp push
 ```
 
-If the web app files changed (`WebApp.js`, `LinkPage.html`, or anything a sync uses), redeploy to the existing deployment so the webhook URL stays the same. List deployments to find its id:
+Then redeploy to the existing deployment, which keeps the webhook URL the same. Bank updates and the phone app run the deployed version, not the pushed one, so this step belongs to every update. List deployments to find its id:
 
 ```bash
 clasp deployments

@@ -2,6 +2,21 @@
 
 Changes since the first release, newest first. Each entry gives the problem that came up in everyday use and what changed to solve it.
 
+## December 25, 2026
+
+### The workbook on a phone
+- **Problem:** Checking a budget or clearing the review queue away from a computer meant pinching and scrolling through a spreadsheet.
+- **Change:** An API lets an iPhone web app use the workbook: month and year dashboards, review, transactions, categories and budgets, rules, imports, pay stubs, bank connections, the assistant, themes and options.
+- **Design note:** The first version was a simplified summary. Everyday use showed that a different layout and different steps on the phone were harder to follow than the sheet, so each screen was rebuilt to match its tab or sidebar, with editing in the tables themselves.
+
+### One set of rules for the sheet and the phone
+- **Problem:** A second way in could easily drift from the first, with its own steps, wording and results.
+- **Change:** Menu, sidebar and edit functions were split so that the spreadsheet and the API call the same code. One shared lock keeps edits, bank syncs and the phone from writing at the same time.
+
+### Safe to use on a poor connection
+- **Problem:** A phone can lose its connection after a change is sent but before the answer arrives.
+- **Change:** Repeating a request applies it once, and a change based on an out-of-date value is turned away instead of overwriting the newer one.
+
 ## December 23, 2026
 
 ### Approve or group several transactions at once
