@@ -88,8 +88,11 @@ function deleteItem_(itemId) {
 
 // ------------------------------------------------------------- Link tokens
 
-/** @param {string|null} itemId set to open Link in update mode for that bank */
-function createLinkToken_(itemId) {
+/**
+ * @param {string|null} itemId set to open Link in update mode for that bank
+ * @param {string=} page where a bank's own sign in returns to, when Link runs on the phone app's page
+ */
+function createLinkToken_(itemId, page) {
   const props = PropertiesService.getScriptProperties();
   const body = {
     client_name: 'Budget Tracker',
@@ -107,18 +110,19 @@ function createLinkToken_(itemId) {
     body.transactions = { days_requested: Math.min(730, Math.max(1, Number(readOptions_()['History Days']) || 730)) };
   }
   // Only needed if a bank's OAuth window is blocked; it must also be registered in the Plaid dashboard.
-  const redirect = props.getProperty('PLAID_REDIRECT_URI');
+  const redirect = page || props.getProperty('PLAID_REDIRECT_URI');
   if (redirect) body.redirect_uri = redirect;
   return plaidPost_('/link/token/create', body).link_token;
 }
 
 /** A one time code that lets the web app page open Link. Expires in ten minutes. */
-function newLinkCode_(itemId) {
+function newLinkCode_(itemId, page) {
   const code = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   PropertiesService.getScriptProperties().setProperty(LINK_CODE_PROP, JSON.stringify({
     code: code,
     expires: Date.now() + LINK_CODE_MINUTES * 60 * 1000,
-    itemId: itemId || null
+    itemId: itemId || null,
+    page: page || ''
   }));
   return code;
 }
@@ -203,10 +207,15 @@ function disconnectBank() {
     const ui = SpreadsheetApp.getUi();
     const item = pickBank_('Disconnect Bank', 'Which bank should be disconnected? Its transactions stay on the Transactions tab.');
     if (!item) return;
-    removeItem_(item);
-    log_('Plaid', 'Disconnected ' + item.name);
-    ui.alert(item.name + ' is disconnected. Its transactions were kept.');
+    ui.alert(disconnectItem_(item));
   });
+}
+
+/** Disconnects a bank. Returns what to tell. */
+function disconnectItem_(item) {
+  removeItem_(item);
+  log_('Plaid', 'Disconnected ' + item.name);
+  return item.name + ' is disconnected. Its transactions were kept.';
 }
 
 /** Removes the Item at Plaid and forgets it here. A bank Plaid already dropped is still forgotten. */

@@ -24,12 +24,15 @@ const APP_TOOLS = {
   payStubRead: function (a) { return payStubRead_(a.file || {}); },
   payStubFind: function (a) { return payStubFind_(a); },
   payStubSave: function (a) { return payStubSave_(a); },
-  addCategory: function (a) { return addCategoryNamed_(a.name, a.type); }
+  addCategory: function (a) { return addCategoryNamed_(a.name, a.type); },
+  linkCode: function (a) { return appLinkCode_(a); },
+  disconnect: function (a) { return { title: 'Disconnect Bank', lines: [disconnectItem_(appBankById_(a.id))] }; }
 };
 const APP_TOOL_NAMES = {
   newMonth: 'New Month', sync: 'Sync Now', webhooks: 'Update Webhooks', repair: 'Repair Workbook', keys: 'API Keys',
   importPdf: 'Import Statement', importPreview: 'Import Statement', importCommit: 'Import Statement',
-  payStubRead: 'Upload Pay Stub', payStubFind: 'Upload Pay Stub', payStubSave: 'Upload Pay Stub', addCategory: 'Upload Pay Stub'
+  payStubRead: 'Upload Pay Stub', payStubFind: 'Upload Pay Stub', payStubSave: 'Upload Pay Stub', addCategory: 'Upload Pay Stub',
+  linkCode: 'Connect Bank', disconnect: 'Disconnect Bank'
 };
 
 /** Runs a tool. A failure is told to the phone and logged, as the menu does. */

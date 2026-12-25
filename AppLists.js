@@ -296,7 +296,7 @@ function appBanks_() {
   return {
     rows: listItems_().map(function (it) {
       return {
-        name: String(it.name), ok: !it.error, state: it.error ? String(it.error) : (it.historyDone ? 'OK' : 'Importing history'),
+        id: String(it.id), name: String(it.name), ok: !it.error, state: it.error ? String(it.error) : (it.historyDone ? 'OK' : 'Importing history'),
         last: it.lastSync ? Utilities.formatDate(new Date(it.lastSync), tz, 'MMM d, h:mm a') : 'never',
         accounts: (it.accounts || []).map(String)
       };

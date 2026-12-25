@@ -24,7 +24,7 @@ function doGet(e) {
 function linkStart(code) {
   const rec = checkLinkCode_(code);
   if (!rec) throw new Error('This link has expired. Choose Connect Bank again.');
-  return { linkToken: createLinkToken_(rec.itemId), update: !!rec.itemId };
+  return { linkToken: createLinkToken_(rec.itemId, rec.page), update: !!rec.itemId };
 }
 
 /** Called by the Link page before finishing: is this institution already connected? */

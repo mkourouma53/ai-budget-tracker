@@ -53,6 +53,7 @@ function appApi_(body) {
 function appHandle_(body) {
   const action = String(body.action || '');
   if (action === 'signIn') return { ok: true, data: appSignIn_(body.idToken) };
+  if (Object.prototype.hasOwnProperty.call(APP_LINK, action)) return { ok: true, data: appLink_(action, body) };
   const hash = appCheckSession_(body.session);
   if (action === 'signOut') {
     appSaveSessions_(appSessions_().filter(function (s) { return s.hash !== hash; }));
